@@ -225,6 +225,7 @@ public class MainActivity extends Activity {
         Set<String> paths=new HashSet<>();
         int entries=0, files=0, review=0, blocked=0, probable=0, conflicts=0, informational=0, actionables=0;
         long bytes=0; StringBuilder preview=new StringBuilder(), infoList=new StringBuilder();
+        List<ModPackageAnalyzer.Asset> rwAssets=new ArrayList<>();
         try(InputStream raw=getContentResolver().openInputStream(u)){
             if(raw==null)throw new IOException("archivo no accesible");
             try(ZipInputStream zip=new ZipInputStream(new BufferedInputStream(raw))){
@@ -233,15 +234,20 @@ public class MainActivity extends Activity {
                     if(++entries>10000)throw new IOException("demasiados archivos");
                     String n=ModClassifier.normalize(e.getName());
                     ByteArrayOutputStream prefix=new ByteArrayOutputStream(24);
+                    long entryBytes=0;
                     int k;
                     while((k=zip.read(buffer))!=-1){
+                        entryBytes+=k;
                         bytes+=k;if(bytes>536870912L)throw new IOException("ZIP supera el límite de análisis de 512 MiB");
                         int need=24-prefix.size();if(need>0)prefix.write(buffer,0,Math.min(need,k));
                     }
                     zip.closeEntry();
                     if(e.isDirectory()){if(ModClassifier.unsafe(n))blocked++;continue;}
                     files++;
-                    ModClassifier.Result c=ModClassifier.classify(n,prefix.toByteArray());
+                    byte[] header=prefix.toByteArray();
+                    if(n.toLowerCase(Locale.ROOT).endsWith(".dff")||n.toLowerCase(Locale.ROOT).endsWith(".txd"))
+                        rwAssets.add(new ModPackageAnalyzer.Asset(n,entryBytes,header));
+                    ModClassifier.Result c=ModClassifier.classify(n,header);
                     count.put(c.category,count.getOrDefault(c.category,0)+1);
                     if(c.confidence.equals("INFO")){
                         informational++;
@@ -276,7 +282,8 @@ public class MainActivity extends Activity {
         m.put("name",archiveName);m.put("summary",summary.toString());
         m.put("planStatus",flags+" · Sin instalar");
         String infoSection=informational==0?"":"Material informativo — se omite de la instalación:\n"+infoList+(informational>50?"… y "+(informational-50)+" archivos informativos más.\n":"")+"\n";
-        m.put("preview",flags+"\n"+infoSection+"Destinos orientativos, no verificados contra el juego.\n\n"+preview);
+        String modelAnalysis=ModPackageAnalyzer.analyze(rwAssets,loadObbInventory());
+        m.put("preview",flags+"\n"+infoSection+"Destinos orientativos, no verificados contra el juego.\n\n"+preview+"\n"+modelAnalysis);
         return m;
     }
 
@@ -361,6 +368,7 @@ public class MainActivity extends Activity {
                 long declaredTotal=0;
                 long[] actualTotal={0};
                 StringBuilder preview=new StringBuilder(),infoList=new StringBuilder();
+                List<ModPackageAnalyzer.Asset> rwAssets=new ArrayList<>();
 
                 for(FileHeader header:headers){
                     if(header.isDirectory())continue;
@@ -382,7 +390,10 @@ public class MainActivity extends Activity {
 
                     PrefixDiscardOutputStream sink=new PrefixDiscardOutputStream(MAX_RAR_ENTRY_BYTES,actualTotal);
                     archive.extractFile(header,sink);
-                    ModClassifier.Result c=ModClassifier.classify(path,sink.prefix());
+                    byte[] headerPrefix=sink.prefix();
+                    if(path.toLowerCase(Locale.ROOT).endsWith(".dff")||path.toLowerCase(Locale.ROOT).endsWith(".txd"))
+                        rwAssets.add(new ModPackageAnalyzer.Asset(path,unpacked,headerPrefix));
+                    ModClassifier.Result c=ModClassifier.classify(path,headerPrefix);
                     count.put(c.category,count.getOrDefault(c.category,0)+1);
                     if(c.confidence.equals("INFO")){
                         informational++;
@@ -416,7 +427,8 @@ public class MainActivity extends Activity {
                 m.put("name",archiveName);m.put("summary",summary.toString());
                 m.put("planStatus",flags+" · RAR analizado · Sin instalar");
                 String infoSection=informational==0?"":"Material informativo — se omite de la instalación:\n"+infoList+(informational>50?"… y "+(informational-50)+" archivos informativos más.\n":"")+"\n";
-                m.put("preview",flags+"\nRAR leído sin extraer archivos al almacenamiento.\nSe procesaron los datos de forma controlada para identificar cabeceras; no se modificó GTA SA.\n\n"+infoSection+preview);
+                String modelAnalysis=ModPackageAnalyzer.analyze(rwAssets,loadObbInventory());
+                m.put("preview",flags+"\nRAR leído sin extraer archivos al almacenamiento.\nSe procesaron los datos de forma controlada para identificar cabeceras; no se modificó GTA SA.\n\n"+infoSection+preview+"\n"+modelAnalysis);
                 return m;
             }
         }catch(IOException e){
