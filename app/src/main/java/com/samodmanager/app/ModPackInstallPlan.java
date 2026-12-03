@@ -25,10 +25,12 @@ final class ModPackInstallPlan {
         final int scriptFiles,fileSwapFiles,imgResourceFiles,imgContainerCount,dffFiles,txdFiles,ifpFiles;
         final int inventoryEntries,knownReplacements,plannedNewEntries,unmappedImgResources;
         final int dffCandidates,txdCandidates,ifpCandidates;
+        final int textureSourceCandidates,missionScriptFiles;
         final List<String> unmappedSamples;
         Result(List<InstallItem> files,int skipped,long bytes,int scripts,int swaps,int imgResources,int imgContainers,
                 int dffs,int txds,int ifps,int inventoryCount,int replacements,int additions,int unmapped,
-                int dffFound,int txdFound,int ifpFound,List<String> samples){
+                int dffFound,int txdFound,int ifpFound,List<String> samples,
+                int textureSources,int missionScripts){
             this.files=Collections.unmodifiableList(new ArrayList<>(files));
             skippedSelected=skipped;totalBytes=bytes;scriptFiles=scripts;fileSwapFiles=swaps;
             imgResourceFiles=imgResources;imgContainerCount=imgContainers;
@@ -36,6 +38,7 @@ final class ModPackInstallPlan {
             inventoryEntries=inventoryCount;knownReplacements=replacements;
             plannedNewEntries=additions;unmappedImgResources=unmapped;
             dffCandidates=dffFound;txdCandidates=txdFound;ifpCandidates=ifpFound;
+            textureSourceCandidates=textureSources;missionScriptFiles=missionScripts;
             unmappedSamples=Collections.unmodifiableList(new ArrayList<>(samples));
         }
         String summary(){
@@ -44,6 +47,8 @@ final class ModPackInstallPlan {
                 "\nModelos DFF detectados/asignados: "+dffCandidates+"/"+dffFiles+
                 "\nTexturas TXD detectadas/asignadas: "+txdCandidates+"/"+txdFiles+
                 "\nAnimaciones IFP detectadas/asignadas: "+ifpCandidates+"/"+ifpFiles+
+                "\nTexturas fuente pendientes de conversión: "+textureSourceCandidates+
+                "\nArchivos SCM/IMG de misión pendientes de compatibilidad: "+missionScriptFiles+
                 "\nEntradas IMG en inventario: "+inventoryEntries+
                 "\nRecursos asignados a IMG: "+imgResourceFiles+
                 "\nCoincidencias para reemplazar: "+knownReplacements+
@@ -83,6 +88,7 @@ final class ModPackInstallPlan {
         Set<String> targets=new HashSet<>(),sourcePaths=new HashSet<>(),imgContainers=new HashSet<>();
         int skipped=0,scripts=0,swaps=0,imgResources=0,dffs=0,txds=0,ifps=0;
         int replacements=0,additions=0,unmapped=0,dffFound=0,txdFound=0,ifpFound=0;
+        int textureSourceCandidates=0,missionScriptFiles=0;
         List<String> unmappedSamples=new ArrayList<>();
         long total=0;
         for(ArchiveEntry entry:archiveEntries){
@@ -96,6 +102,11 @@ final class ModPackInstallPlan {
             if(candidateLeaf.endsWith(".dff"))dffFound++;
             else if(candidateLeaf.endsWith(".txd"))txdFound++;
             else if(candidateLeaf.endsWith(".ifp"))ifpFound++;
+            else{
+                ModClassifier.Result classification=ModClassifier.classify(normalized,new byte[0]);
+                if("Textura fuente".equals(classification.category))textureSourceCandidates++;
+                if(candidateLeaf.endsWith(".scm")||candidateLeaf.equals("scriptv1.img"))missionScriptFiles++;
+            }
             String target=targetFor(normalized,module,scriptBases,inventory);
             if(target==null){
                 skipped++;
@@ -131,7 +142,8 @@ final class ModPackInstallPlan {
         }
         validateTextureGroups(result);
         return new Result(result,skipped,total,scripts,swaps,imgResources,imgContainers.size(),
-            dffs,txds,ifps,inventory.size(),replacements,additions,unmapped,dffFound,txdFound,ifpFound,unmappedSamples);
+            dffs,txds,ifps,inventory.size(),replacements,additions,unmapped,dffFound,txdFound,ifpFound,
+            unmappedSamples,textureSourceCandidates,missionScriptFiles);
     }
 
     private static String targetFor(String path,String module,Set<String> scriptBases,Set<String> inventory){
@@ -217,11 +229,36 @@ final class ModPackInstallPlan {
             if(hasAny(hints,"anim","anims","animation","animations","moveset","movesets"))return "anim/anim.img";
             return "";
         }
+
+        // Explicit author instructions outrank generic folders such as "Skins".
+        // Examples: "Replace In Gta3.img" and "Import To Gta3.txt".
+        String explicit=explicitImgContainerHint(parts);
+        if(explicit!=null)return explicit;
+
         if(hasAny(hints,"cutscene","cutscenes","cinematic","cinematics"))return "texdb/cutscene.img";
         if(hasAny(hints,"gtaint","interior","interiors","buildinginterior","interiorobjects"))return "texdb/gta_int.img";
         if(hasAny(hints,"player","cj","skin","skins","nudecj","character","characters"))return "texdb/player.img";
         if(hasAny(hints,"vehicle","vehicles","car","cars","auto","autos","bike","bikes","motorcycle","motorcycles","boat","boats","aircraft","planes","weapon","weapons","ped","peds","pedestrian","pedestrians","object","objects","world","map","maps"))return "texdb/gta3.img";
         return "";
+    }
+
+    /**
+     * Returns null when no explicit container is named, an empty string when
+     * folder names conflict, or the canonical Android IMG path when unambiguous.
+     */
+    private static String explicitImgContainerHint(String[] parts){
+        Set<String> explicit=new LinkedHashSet<>();
+        for(int i=0;i<parts.length-1;i++){
+            String component=compact(parts[i]);
+            if(component.contains("gtaint"))explicit.add("texdb/gta_int.img");
+            if(component.contains("gta3"))explicit.add("texdb/gta3.img");
+            if(component.contains("cutscene"))explicit.add("texdb/cutscene.img");
+            if(component.equals("player")||component.contains("playertextures"))
+                explicit.add("texdb/player.img");
+        }
+        if(explicit.size()==1)return explicit.iterator().next();
+        if(explicit.size()>1)return "";
+        return null;
     }
 
     private static boolean hasAny(Set<String> values,String... candidates){
