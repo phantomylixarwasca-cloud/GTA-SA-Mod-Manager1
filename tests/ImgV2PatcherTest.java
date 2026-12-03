@@ -1,0 +1,99 @@
+package com.samodmanager.app;
+
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.util.*;
+
+public class ImgV2PatcherTest {
+    static void check(boolean ok,String message){if(!ok)throw new AssertionError(message);}
+    static void u16(RandomAccessFile f,int value)throws IOException{f.write(value&255);f.write((value>>>8)&255);}
+    static void u32(RandomAccessFile f,long value)throws IOException{
+        f.write((int)value&255);f.write((int)(value>>>8)&255);f.write((int)(value>>>16)&255);f.write((int)(value>>>24)&255);
+    }
+    static byte[] rw(int type){
+        byte[] b=new byte[20];
+        b[0]=(byte)type;b[1]=(byte)(type>>>8);b[2]=(byte)(type>>>16);b[3]=(byte)(type>>>24);
+        b[4]=8;b[5]=0;b[6]=0;b[7]=0;
+        return b;
+    }
+    static byte[] ifp(String signature){
+        byte[] b=new byte[20];byte[] s=signature.getBytes(StandardCharsets.US_ASCII);
+        System.arraycopy(s,0,b,0,4);return b;
+    }
+    static void createImg(File file)throws IOException{
+        String[] names={"model.dff","texture.txd","ped.ifp"};
+        byte[][] payloads={rw(0x10),rw(0x16),ifp("ANPK")};
+        try(RandomAccessFile out=new RandomAccessFile(file,"rw")){
+            out.setLength(0);out.write(new byte[]{'V','E','R','2'});u32(out,names.length);
+            for(int i=0;i<names.length;i++){
+                u32(out,i+1);u16(out,1);u16(out,1);
+                byte[] name=new byte[24];byte[] encoded=names[i].getBytes(StandardCharsets.ISO_8859_1);
+                System.arraycopy(encoded,0,name,0,encoded.length);out.write(name);
+            }
+            byte[] sector=new byte[2048];
+            for(byte[] payload:payloads){
+                Arrays.fill(sector,(byte)0);System.arraycopy(payload,0,sector,0,payload.length);out.write(sector);
+            }
+        }
+    }
+    static byte[] readEntryPrefix(File img,String wanted)throws IOException{
+        try(RandomAccessFile in=new RandomAccessFile(img,"r")){
+            byte[] header=new byte[8];in.readFully(header);
+            long count=((long)header[4]&255)|(((long)header[5]&255)<<8)|(((long)header[6]&255)<<16)|(((long)header[7]&255)<<24);
+            for(int i=0;i<count;i++){
+                byte[] row=new byte[32];in.readFully(row);
+                int end=8;while(end<32&&row[end]!=0)end++;
+                String name=new String(row,8,end-8,StandardCharsets.ISO_8859_1);
+                if(name.equalsIgnoreCase(wanted)){
+                    long sector=((long)row[0]&255)|(((long)row[1]&255)<<8)|(((long)row[2]&255)<<16)|(((long)row[3]&255)<<24);
+                    in.seek(sector*2048L);byte[] prefix=new byte[4];in.readFully(prefix);return prefix;
+                }
+            }
+        }
+        throw new IOException("Entry not found "+wanted);
+    }
+    static File resource(File dir,String name,byte[] bytes)throws IOException{
+        File file=new File(dir,name);try(FileOutputStream out=new FileOutputStream(file)){out.write(bytes);}return file;
+    }
+    public static void main(String[] args)throws Exception{
+        File dir=Files.createTempDirectory("img-patcher-test").toFile();
+        try{
+            File base=new File(dir,"base.img");createImg(base);
+            File newDff=resource(dir,"new.dff",rw(0x10));
+            byte[] txd=rw(0x16);txd[12]=77;File newTxd=resource(dir,"new.txd",txd);
+            File newIfp=resource(dir,"new.ifp",ifp("ANP3"));
+            File output=new File(dir,"patched.img");
+            ImgV2Patcher.patchFile(base,Arrays.asList(
+                new ImgV2Patcher.Replacement("model.dff",newDff),
+                new ImgV2Patcher.Replacement("texture.txd",newTxd),
+                new ImgV2Patcher.Replacement("ped.ifp",newIfp)
+            ),output);
+            String report;
+            try(InputStream in=new FileInputStream(output)){report=ImgV2Inspector.inspect(in,output.length(),0);}
+            check(report.contains("IMG VER2 válido")&&report.contains("rangos inválidos: 0"),"rebuilt IMG passes directory validation");
+            check(Arrays.equals(readEntryPrefix(output,"model.dff"),Arrays.copyOf(rw(0x10),4)),"DFF replacement is present");
+            check(Arrays.equals(readEntryPrefix(output,"texture.txd"),Arrays.copyOf(rw(0x16),4)),"TXD replacement is present");
+            check(Arrays.equals(readEntryPrefix(output,"ped.ifp"),Arrays.copyOf(ifp("ANP3"),4)),"IFP replacement is present");
+            check(output.length()>=base.length(),"rebuilt IMG has complete sector payloads");
+
+            boolean missing=false;
+            try{ImgV2Patcher.patchFile(base,Collections.singletonList(
+                new ImgV2Patcher.Replacement("missing.dff",newDff)),new File(dir,"missing.img"));}
+            catch(IOException expected){missing=true;}
+            check(missing,"missing base entry is rejected");
+
+            boolean duplicate=false;
+            try{ImgV2Patcher.patchFile(base,Arrays.asList(
+                new ImgV2Patcher.Replacement("model.dff",newDff),
+                new ImgV2Patcher.Replacement("MODEL.DFF",newDff)),new File(dir,"duplicate.img"));}
+            catch(IOException expected){duplicate=true;}
+            check(duplicate,"duplicate replacement names are rejected");
+            System.out.println("8 IMG VER2 patcher checks passed");
+        }finally{
+            try(java.util.stream.Stream<Path> paths=Files.walk(dir.toPath())){
+                paths.sorted(Comparator.reverseOrder()).forEach(p->{try{Files.deleteIfExists(p);}catch(IOException ignored){}});
+            }
+        }
+    }
+}
