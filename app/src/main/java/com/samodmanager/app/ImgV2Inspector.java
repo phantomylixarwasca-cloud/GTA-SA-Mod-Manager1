@@ -99,6 +99,43 @@ final class ImgV2Inspector {
         return out.toString();
     }
 
+    /**
+     * Returns bounded directory names for DFF/TXD/COL/IFP entries only.
+     * It reads the IMG v2 directory table, never payload sectors.
+     */
+    static java.util.Set<String> readResourceNames(java.io.InputStream source,long archiveBytes) throws IOException {
+        DataInputStream in=new DataInputStream(new BufferedInputStream(source));
+        byte[] header=new byte[8];
+        in.readFully(header);
+        if(header[0]!='V'||header[1]!='E'||header[2]!='R'||header[3]!='2')
+            throw new IOException("IMG sin firma VER2");
+        long count=u32(header,4);
+        long tableBytes=8L+count*32L;
+        if(count>MAX_ENTRIES||tableBytes<8L||tableBytes>archiveBytes)
+            throw new IOException("Tabla IMG fuera de límites");
+        java.util.Set<String> names=new java.util.LinkedHashSet<>();
+        for(long i=0;i<count;i++){
+            byte[] row=new byte[32];
+            in.readFully(row);
+            long sectorOffset=u32(row,0);
+            int streaming=u16(row,4);
+            int stored=u16(row,6);
+            int sectors=streaming!=0?streaming:stored;
+            int end=8;
+            while(end<32&&row[end]!=0)end++;
+            if(end==8||sectors<=0)continue;
+            String name=new String(row,8,end-8,StandardCharsets.ISO_8859_1).trim();
+            if(name.isEmpty())continue;
+            long offset=sectorOffset*SECTOR;
+            long dataBytes=(long)sectors*SECTOR;
+            if(offset<tableBytes||offset>archiveBytes||dataBytes>archiveBytes-offset)continue;
+            String lower=name.toLowerCase(java.util.Locale.ROOT);
+            if(lower.endsWith(".dff")||lower.endsWith(".txd")||
+                lower.endsWith(".col")||lower.endsWith(".ifp"))names.add(name);
+        }
+        return names;
+    }
+
     private static String category(String name) {
         String n = name.toLowerCase(java.util.Locale.ROOT);
         int dot = n.lastIndexOf('.');
