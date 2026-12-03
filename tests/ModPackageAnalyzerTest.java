@@ -34,7 +34,7 @@ public class ModPackageAnalyzerTest {
         check(!ModPackageAnalyzer.validDff(invalid),"reject declared chunk longer than file");
         String noInventory=ModPackageAnalyzer.analyze(vehicle,Collections.emptySet());
         check(noInventory.contains("Inventario OBB: no disponible"),"request OBB inventory when missing");
-        check(noInventory.contains("no se puede asignar un destino seguro"),"no guessed destination");
+        check(noInventory.contains("Destino del DFF: pendiente de comparar"),"no guessed destination");
 
         List<ModPackageAnalyzer.Asset> orphan=Collections.singletonList(asset("standalone.txd",0x16));
         String orphanReport=ModPackageAnalyzer.analyze(orphan,inventory);
