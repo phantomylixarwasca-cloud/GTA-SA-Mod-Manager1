@@ -35,8 +35,10 @@ public class ModPackInstallPlanTest {
         check(main.fileSwapFiles==0,"optional player module not selected");
         check(find(main,"Cheats.csi")!=null&&find(main,"Cheats.fxt")!=null,"CLEO scripts map to CLEO root");
         check(find(main,"Unpaired.fxt")==null,"unpaired FXT excluded");
-        check(find(main,"Cars/infernus.dff")==null,"loose DFF not copied into AML/CLEO");
-        check(main.skippedSelected>=2,"unsupported main resources counted");
+        check(find(main,ModPackInstallPlan.IMG_RESOURCE_PREFIX+"texdb/gta3.img")!=null,
+            "Cars DFF and TXD are staged for IMG integration rather than copied loose into AML/CLEO");
+        check(main.imgResourceFiles==2,"new vehicle DFF and TXD are assigned to gta3.img");
+        check(main.skippedSelected>=1,"unsupported main resources counted");
 
         Set<String> selected=new HashSet<>(Arrays.asList("main","variant:nude-cj:bd"));
         ModPackInstallPlan.Result bd=ModPackInstallPlan.build(sample(),selected);
