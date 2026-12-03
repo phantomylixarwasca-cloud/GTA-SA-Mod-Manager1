@@ -31,6 +31,8 @@ public class ImgV2PatcherTest {
                 byte[] name=new byte[24];byte[] encoded=names[i].getBytes(StandardCharsets.ISO_8859_1);
                 System.arraycopy(encoded,0,name,0,encoded.length);out.write(name);
             }
+            byte[] tablePadding=new byte[(int)(2048-out.getFilePointer())];
+            out.write(tablePadding);
             byte[] sector=new byte[2048];
             for(byte[] payload:payloads){
                 Arrays.fill(sector,(byte)0);System.arraycopy(payload,0,sector,0,payload.length);out.write(sector);
