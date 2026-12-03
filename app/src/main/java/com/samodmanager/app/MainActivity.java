@@ -75,7 +75,6 @@ public class MainActivity extends Activity {
         importButton=button("＋  Importar mod ZIP / RAR",()->{
             Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);
             i.setType("*/*");
-            i.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"application/zip","application/x-rar-compressed","application/vnd.rar","application/x-rar","application/octet-stream"});
             i.addCategory(Intent.CATEGORY_OPENABLE);
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
             startActivityForResult(i,PICK);
