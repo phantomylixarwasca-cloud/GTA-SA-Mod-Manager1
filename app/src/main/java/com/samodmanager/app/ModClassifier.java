@@ -17,7 +17,7 @@ final class ModClassifier {
         "cutscene.img","anim.img","cuts.img"));
     private static final Set<String> INFO_DIRS=new HashSet<>(Arrays.asList(
         "preview","previews","screenshot","screenshots","screen","screens","pictures",
-        "photos","showcase","documentation","docs","manual","readme","extras","extra"));
+        "photos","showcase","documentation","docs","manual","readme"));
     static String normalize(String p){return p.replace('\\','/');}
     static boolean unsafe(String p){
         p=normalize(p);
