@@ -83,13 +83,14 @@ final class ModPackInstallPlan {
 
     private static String targetFor(String path,String module,Set<String> scriptBases){
         if(path==null||path.isEmpty())return null;
-        String lower=path.toLowerCase(Locale.ROOT);
         if(isCleoModsPath(path)){
-            String leaf=ModClassifier.leaf(lower);
-            if(leaf.endsWith(".csa")||leaf.endsWith(".csi"))return safeLeaf(leaf)?leaf:null;
-            if(leaf.endsWith(".fxt")&&scriptBases.contains(stem(leaf)))return safeLeaf(leaf)?leaf:null;
+            String leaf=ModClassifier.leaf(path);
+            String lowerLeaf=leaf.toLowerCase(Locale.ROOT);
+            if(lowerLeaf.endsWith(".csa")||lowerLeaf.endsWith(".csi"))return safeLeaf(leaf)?leaf:null;
+            if(lowerLeaf.endsWith(".fxt")&&scriptBases.contains(stem(lowerLeaf)))return safeLeaf(leaf)?leaf:null;
             return null;
         }
+        String lower=path.toLowerCase(Locale.ROOT);
         if(!module.startsWith("variant:nude-cj:"))return null;
         String[] parts=path.split("/");
         int nude=-1;
