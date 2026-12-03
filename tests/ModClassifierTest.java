@@ -36,6 +36,14 @@ public class ModClassifierTest {
         check(sourceTexture.confidence.equals("REVISAR"),"source PNG requires conversion review");
         check(sourceTexture.destination.contains("texdb/gta_int.img"),"infer gta_int TEXDB base from import folder");
         check(sourceTexture.reason.contains("No se instala como PNG"),"do not copy source PNG as game texture");
+        check(ModClassifier.classify("Pack/18+ Bills/bill01.png",new byte[0]).category.equals("Textura fuente"),
+            "bill artwork is recognized as a source texture");
+        check(ModClassifier.classify("Pack/18+ Paintings/painting01.png",new byte[0]).category.equals("Textura fuente"),
+            "painting artwork is recognized as a source texture");
+        check(ModClassifier.classify("Pack/Optional/New Radar/Import To TXD.TXT (With Alpha)/radar01.png",new byte[0]).category.equals("Textura fuente"),
+            "radar alpha PNGs are recognized as source textures");
+        check(ModClassifier.classify("Pack/Optional/New Radar/Import To GTA3.TXT (Without Alpha)/radar02.png",new byte[0]).destination.contains("texdb/gta3.img"),
+            "radar GTA3 import instructions provide the suggested base");
         check(ModClassifier.classify("mod/preview/wall1.png",new byte[0]).confidence.equals("INFO"),"preview image excluded");
         check(ModClassifier.classify("mod/textures/normal.dds",new byte[0]).category.equals("Textura fuente"),"DDS source texture");
         check(ModClassifier.classify("pack/Photos/gameplay.jpg",new byte[0]).confidence.equals("SKIP"),"Photos images excluded completely");
