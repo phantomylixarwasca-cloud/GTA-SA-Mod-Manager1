@@ -5,6 +5,7 @@ import android.content.ComponentName;
 import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
 import android.os.*;
+import android.os.Process;
 import rikka.shizuku.Shizuku;
 
 final class AccessController {
