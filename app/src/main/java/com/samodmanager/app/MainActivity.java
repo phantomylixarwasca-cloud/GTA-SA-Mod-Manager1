@@ -238,4 +238,142 @@ public class MainActivity extends Activity {
         m.put("preview",flags+"\nDestinos orientativos, no verificados contra el juego.\n\n"+preview);
         return m;
     }
+
+    private static final long MAX_RAR_ARCHIVE_BYTES=1024L*1024L*1024L;
+    private static final long MAX_RAR_UNPACKED_BYTES=536870912L;
+    private static final long MAX_RAR_ENTRY_BYTES=134217728L;
+    private static final int MAX_RAR_ENTRIES=10000;
+
+    private static final class PrefixDiscardOutputStream extends OutputStream {
+        private final byte[] prefix=new byte[16];
+        private final long maxEntry;
+        private final long[] total;
+        private int prefixLength=0;
+        private long written=0;
+        PrefixDiscardOutputStream(long maxEntry,long[] total){this.maxEntry=maxEntry;this.total=total;}
+        private void account(int length)throws IOException{
+            if(length<0||written>maxEntry-length||total[0]>MAX_RAR_UNPACKED_BYTES-length)
+                throw new IOException("El contenido RAR supera los límites de seguridad.");
+            written+=length;total[0]+=length;
+        }
+        @Override public void write(int value)throws IOException{
+            account(1);
+            if(prefixLength<prefix.length)prefix[prefixLength++]=(byte)value;
+        }
+        @Override public void write(byte[] bytes,int offset,int length)throws IOException{
+            if(bytes==null)throw new NullPointerException();
+            if(offset<0||length<0||offset>bytes.length-length)throw new IndexOutOfBoundsException();
+            account(length);
+            int copy=Math.min(length,prefix.length-prefixLength);
+            if(copy>0){System.arraycopy(bytes,offset,prefix,prefixLength,copy);prefixLength+=copy;}
+        }
+        byte[] prefix(){return Arrays.copyOf(prefix,prefixLength);}
+    }
+
+    private File stageRar(Uri uri)throws Exception{
+        File dir=new File(getCacheDir(),"rar-import");
+        if(!dir.exists()&&!dir.mkdirs())throw new IOException("No se pudo crear la caché temporal.");
+        if(dir.getUsableSpace()<8L*1024L*1024L)throw new IOException("No hay espacio temporal suficiente para analizar el RAR.");
+        File temp=File.createTempFile("sa-mod-import-",".rar",dir);
+        boolean complete=false;
+        try(InputStream in=getContentResolver().openInputStream(uri);
+            FileOutputStream out=new FileOutputStream(temp)){
+            if(in==null)throw new IOException("Archivo RAR no accesible.");
+            byte[] buffer=new byte[65536];long copied=0;int n;
+            while((n=in.read(buffer))!=-1){
+                if(copied>MAX_RAR_ARCHIVE_BYTES-n)
+                    throw new IOException("RAR demasiado grande: límite de 1 GiB para el archivo comprimido.");
+                copied+=n;out.write(buffer,0,n);
+            }
+            out.flush();
+            if(copied==0)throw new IOException("El archivo RAR está vacío.");
+            complete=true;
+            return temp;
+        }finally{
+            if(!complete)temp.delete();
+        }
+    }
+
+    private JSONObject inspectRar(Uri uri,String archiveName)throws Exception{
+        File staged=null;
+        try{
+            staged=stageRar(uri);
+            try(Archive archive=new Archive(staged)){
+                if(archive.hasBrokenHeaders())
+                    throw new IOException("El RAR contiene cabeceras dañadas; se canceló el análisis.");
+                if(archive.isPasswordProtected())
+                    throw new IOException("El RAR está protegido con contraseña. El análisis de RAR con contraseña todavía no está habilitado.");
+                List<FileHeader> headers=archive.getFileHeaders();
+                if(headers.isEmpty())throw new IOException("El RAR no contiene archivos legibles.");
+                if(headers.size()>MAX_RAR_ENTRIES)throw new IOException("El RAR supera el límite de 10.000 entradas.");
+
+                Map<String,Integer> count=new LinkedHashMap<>();
+                Map<String,Integer> destinations=new HashMap<>();
+                Set<String> paths=new HashSet<>();
+                int files=0,review=0,blocked=0,probable=0,conflicts=0;
+                long declaredTotal=0;
+                long[] actualTotal={0};
+                StringBuilder preview=new StringBuilder();
+
+                for(FileHeader header:headers){
+                    if(header.isDirectory())continue;
+                    files++;
+                    String path=ModClassifier.normalize(header.getFileName()==null?"":header.getFileName());
+                    if(header.isSplitBefore()||header.isSplitAfter())
+                        throw new IOException("RAR multipartes detectado. Por ahora importa un RAR de un solo volumen.");
+                    if(header.isEncrypted())
+                        throw new IOException("El RAR contiene archivos protegidos con contraseña. Esa modalidad todavía no está habilitada.");
+                    if(header.isUnpSizeUnknown())
+                        throw new IOException("El RAR contiene una entrada de tamaño desconocido; se canceló por seguridad.");
+
+                    long unpacked=header.getFullUnpackSize();
+                    if(unpacked<0||unpacked>MAX_RAR_ENTRY_BYTES)
+                        throw new IOException("Una entrada supera el límite de 128 MiB por archivo.");
+                    if(declaredTotal>MAX_RAR_UNPACKED_BYTES-unpacked)
+                        throw new IOException("El contenido descomprimido supera el límite de 512 MiB.");
+                    declaredTotal+=unpacked;
+
+                    PrefixDiscardOutputStream sink=new PrefixDiscardOutputStream(MAX_RAR_ENTRY_BYTES,actualTotal);
+                    archive.extractFile(header,sink);
+                    ModClassifier.Result c=ModClassifier.classify(path,sink.prefix());
+                    count.put(c.category,count.getOrDefault(c.category,0)+1);
+                    if(c.confidence.equals("REVISAR"))review++;
+                    if(c.confidence.equals("BLOQUEADO"))blocked++;
+                    if(c.confidence.equals("PROBABLE")){
+                        probable++;
+                        int seen=destinations.getOrDefault(c.destination,0);
+                        if(seen>0)conflicts++;
+                        destinations.put(c.destination,seen+1);
+                    }
+                    if(!paths.add(path.toLowerCase(Locale.ROOT)))conflicts++;
+                    if(files<=150){
+                        preview.append(path.length()>200?path.substring(0,200)+"…":path)
+                            .append("\n  ").append(c.category).append(" · ").append(c.confidence)
+                            .append("\n  → ").append(c.destination).append("\n  ").append(c.reason).append("\n\n");
+                    }
+                }
+                if(files==0)throw new IOException("El RAR no contiene archivos para analizar.");
+                StringBuilder summary=new StringBuilder(files+" archivos");
+                for(Map.Entry<String,Integer> x:count.entrySet())
+                    summary.append("\n").append(x.getKey()).append(": ").append(x.getValue());
+                String flags=probable+" probables · "+review+" por revisar · "+blocked+" bloqueados";
+                if(conflicts>0)flags+=" · "+conflicts+" posibles conflictos";
+                if(files>150)preview.append("… Vista limitada a 150 archivos; los conteos incluyen todos.");
+                JSONObject m=new JSONObject();
+                m.put("name",archiveName);m.put("summary",summary.toString());
+                m.put("planStatus",flags+" · RAR analizado · Sin instalar");
+                m.put("preview",flags+"\nRAR leído sin extraer archivos al almacenamiento.\nSe procesaron los datos de forma controlada para identificar cabeceras; no se modificó GTA SA.\n\n"+preview);
+                return m;
+            }
+        }catch(IOException e){
+            throw e;
+        }catch(Exception e){
+            String detail=e.getMessage();
+            if(detail==null||detail.trim().isEmpty())detail=e.getClass().getSimpleName();
+            throw new IOException("No se pudo analizar el RAR: "+detail+". Si está dividido en partes o protegido, todavía no es compatible.",e);
+        }finally{
+            if(staged!=null)staged.delete();
+        }
+    }
+
 }
