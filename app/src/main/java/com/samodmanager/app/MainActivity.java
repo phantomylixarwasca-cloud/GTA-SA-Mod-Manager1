@@ -171,7 +171,7 @@ public class MainActivity extends Activity {
                 });
             } catch(Exception ex){runOnUiThread(()->{
                 if(isFinishing()||isDestroyed())return;
-                importButton.setEnabled(true);importButton.setText("＋  Importar mod ZIP");
+                importButton.setEnabled(true);importButton.setText("＋  Importar mod ZIP / RAR");
                 toast("No se pudo analizar: "+ex.getMessage());
             });}
         }).start();
