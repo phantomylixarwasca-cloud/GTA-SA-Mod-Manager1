@@ -190,8 +190,8 @@ public class MainActivity extends Activity {
         Map<String,Integer> count=new LinkedHashMap<>();
         Map<String,Integer> destinations=new HashMap<>();
         Set<String> paths=new HashSet<>();
-        int entries=0, files=0, review=0, blocked=0, probable=0, conflicts=0;
-        long bytes=0; StringBuilder preview=new StringBuilder();
+        int entries=0, files=0, review=0, blocked=0, probable=0, conflicts=0, informational=0, actionables=0;
+        long bytes=0; StringBuilder preview=new StringBuilder(), infoList=new StringBuilder();
         try(InputStream raw=getContentResolver().openInputStream(u)){
             if(raw==null)throw new IOException("archivo no accesible");
             try(ZipInputStream zip=new ZipInputStream(new BufferedInputStream(raw))){
@@ -199,44 +199,51 @@ public class MainActivity extends Activity {
                 while((e=zip.getNextEntry())!=null){
                     if(++entries>10000)throw new IOException("demasiados archivos");
                     String n=ModClassifier.normalize(e.getName());
-                    ByteArrayOutputStream prefix=new ByteArrayOutputStream(16);
+                    ByteArrayOutputStream prefix=new ByteArrayOutputStream(24);
                     int k;
                     while((k=zip.read(buffer))!=-1){
                         bytes+=k;if(bytes>536870912L)throw new IOException("ZIP supera el límite de análisis de 512 MiB");
-                        int need=16-prefix.size();if(need>0)prefix.write(buffer,0,Math.min(need,k));
+                        int need=24-prefix.size();if(need>0)prefix.write(buffer,0,Math.min(need,k));
                     }
                     zip.closeEntry();
                     if(e.isDirectory()){if(ModClassifier.unsafe(n))blocked++;continue;}
                     files++;
                     ModClassifier.Result c=ModClassifier.classify(n,prefix.toByteArray());
                     count.put(c.category,count.getOrDefault(c.category,0)+1);
-                    if(c.confidence.equals("REVISAR"))review++;
-                    if(c.confidence.equals("BLOQUEADO"))blocked++;
-                    if(c.confidence.equals("PROBABLE")){
-                        probable++;
-                        int seen=destinations.getOrDefault(c.destination,0);
-                        if(seen>0)conflicts++;
-                        destinations.put(c.destination,seen+1);
+                    if(c.confidence.equals("INFO")){
+                        informational++;
+                        if(informational<=50)infoList.append("• ").append(n).append("\n");
+                    }else{
+                        actionables++;
+                        if(c.confidence.equals("REVISAR"))review++;
+                        if(c.confidence.equals("BLOQUEADO"))blocked++;
+                        if(c.confidence.equals("PROBABLE")){
+                            probable++;
+                            int seen=destinations.getOrDefault(c.destination,0);
+                            if(seen>0)conflicts++;
+                            destinations.put(c.destination,seen+1);
+                        }
+                        if(actionables<=150){
+                            preview.append(n.length()>200?n.substring(0,200)+"…":n)
+                                .append("\n  ").append(c.category).append(" · ").append(c.confidence)
+                                .append("\n  → ").append(c.destination).append("\n  ").append(c.reason).append("\n\n");
+                        }
                     }
                     if(!paths.add(n.toLowerCase(Locale.ROOT)))conflicts++;
-                    if(files<=150){
-                        preview.append(n.length()>200?n.substring(0,200)+"…":n)
-                            .append("\n  ").append(c.category).append(" · ").append(c.confidence)
-                            .append("\n  → ").append(c.destination).append("\n  ").append(c.reason).append("\n\n");
-                    }
                 }
             }
         }
         if(files==0)throw new IOException("ZIP vacío o formato no compatible");
-        StringBuilder summary=new StringBuilder(files+" archivos");
+        StringBuilder summary=new StringBuilder(files+" archivos · "+informational+" informativos (no se instalan)");
         for(Map.Entry<String,Integer> x:count.entrySet())summary.append("\n").append(x.getKey()).append(": ").append(x.getValue());
-        String flags=probable+" probables · "+review+" por revisar · "+blocked+" bloqueados";
+        String flags=probable+" probables · "+review+" por revisar · "+blocked+" bloqueados · "+informational+" informativos omitidos";
         if(conflicts>0)flags+=" · "+conflicts+" posibles conflictos";
-        if(files>150)preview.append("… Vista limitada a 150 archivos; los conteos incluyen todos.");
+        if(actionables>150)preview.append("… Vista limitada a 150 archivos instalables/revisables; los conteos incluyen todos.");
         JSONObject m=new JSONObject();
         m.put("name",archiveName);m.put("summary",summary.toString());
         m.put("planStatus",flags+" · Sin instalar");
-        m.put("preview",flags+"\nDestinos orientativos, no verificados contra el juego.\n\n"+preview);
+        String infoSection=informational==0?"":"Material informativo — se omite de la instalación:\n"+infoList+(informational>50?"… y "+(informational-50)+" archivos informativos más.\n":"")+"\n";
+        m.put("preview",flags+"\n"+infoSection+"Destinos orientativos, no verificados contra el juego.\n\n"+preview);
         return m;
     }
 
@@ -246,7 +253,7 @@ public class MainActivity extends Activity {
     private static final int MAX_RAR_ENTRIES=10000;
 
     private static final class PrefixDiscardOutputStream extends OutputStream {
-        private final byte[] prefix=new byte[16];
+        private final byte[] prefix=new byte[24];
         private final long maxEntry;
         private final long[] total;
         private int prefixLength=0;
@@ -317,10 +324,10 @@ public class MainActivity extends Activity {
                 Map<String,Integer> count=new LinkedHashMap<>();
                 Map<String,Integer> destinations=new HashMap<>();
                 Set<String> paths=new HashSet<>();
-                int files=0,review=0,blocked=0,probable=0,conflicts=0;
+                int files=0,review=0,blocked=0,probable=0,conflicts=0,informational=0,actionables=0;
                 long declaredTotal=0;
                 long[] actualTotal={0};
-                StringBuilder preview=new StringBuilder();
+                StringBuilder preview=new StringBuilder(),infoList=new StringBuilder();
 
                 for(FileHeader header:headers){
                     if(header.isDirectory())continue;
@@ -344,32 +351,39 @@ public class MainActivity extends Activity {
                     archive.extractFile(header,sink);
                     ModClassifier.Result c=ModClassifier.classify(path,sink.prefix());
                     count.put(c.category,count.getOrDefault(c.category,0)+1);
-                    if(c.confidence.equals("REVISAR"))review++;
-                    if(c.confidence.equals("BLOQUEADO"))blocked++;
-                    if(c.confidence.equals("PROBABLE")){
-                        probable++;
-                        int seen=destinations.getOrDefault(c.destination,0);
-                        if(seen>0)conflicts++;
-                        destinations.put(c.destination,seen+1);
+                    if(c.confidence.equals("INFO")){
+                        informational++;
+                        if(informational<=50)infoList.append("• ").append(path).append("\n");
+                    }else{
+                        actionables++;
+                        if(c.confidence.equals("REVISAR"))review++;
+                        if(c.confidence.equals("BLOQUEADO"))blocked++;
+                        if(c.confidence.equals("PROBABLE")){
+                            probable++;
+                            int seen=destinations.getOrDefault(c.destination,0);
+                            if(seen>0)conflicts++;
+                            destinations.put(c.destination,seen+1);
+                        }
+                        if(actionables<=150){
+                            preview.append(path.length()>200?path.substring(0,200)+"…":path)
+                                .append("\n  ").append(c.category).append(" · ").append(c.confidence)
+                                .append("\n  → ").append(c.destination).append("\n  ").append(c.reason).append("\n\n");
+                        }
                     }
                     if(!paths.add(path.toLowerCase(Locale.ROOT)))conflicts++;
-                    if(files<=150){
-                        preview.append(path.length()>200?path.substring(0,200)+"…":path)
-                            .append("\n  ").append(c.category).append(" · ").append(c.confidence)
-                            .append("\n  → ").append(c.destination).append("\n  ").append(c.reason).append("\n\n");
-                    }
                 }
                 if(files==0)throw new IOException("El RAR no contiene archivos para analizar.");
-                StringBuilder summary=new StringBuilder(files+" archivos");
+                StringBuilder summary=new StringBuilder(files+" archivos · "+informational+" informativos (no se instalan)");
                 for(Map.Entry<String,Integer> x:count.entrySet())
                     summary.append("\n").append(x.getKey()).append(": ").append(x.getValue());
                 String flags=probable+" probables · "+review+" por revisar · "+blocked+" bloqueados";
                 if(conflicts>0)flags+=" · "+conflicts+" posibles conflictos";
-                if(files>150)preview.append("… Vista limitada a 150 archivos; los conteos incluyen todos.");
+                if(actionables>150)preview.append("… Vista limitada a 150 archivos instalables/revisables; los conteos incluyen todos.");
                 JSONObject m=new JSONObject();
                 m.put("name",archiveName);m.put("summary",summary.toString());
                 m.put("planStatus",flags+" · RAR analizado · Sin instalar");
-                m.put("preview",flags+"\nRAR leído sin extraer archivos al almacenamiento.\nSe procesaron los datos de forma controlada para identificar cabeceras; no se modificó GTA SA.\n\n"+preview);
+                String infoSection=informational==0?"":"Material informativo — se omite de la instalación:\n"+infoList+(informational>50?"… y "+(informational-50)+" archivos informativos más.\n":"")+"\n";
+                m.put("preview",flags+"\nRAR leído sin extraer archivos al almacenamiento.\nSe procesaron los datos de forma controlada para identificar cabeceras; no se modificó GTA SA.\n\n"+infoSection+preview);
                 return m;
             }
         }catch(IOException e){
