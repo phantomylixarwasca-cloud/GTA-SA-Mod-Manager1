@@ -79,15 +79,18 @@ final class ModPackStructureAnalyzer {
         return new Result(result,photos,info,saveCount,core,optionalCount);
     }
 
-    static String moduleIdForPath(String rawPath,Collection<String> archivePaths){
+    static String normalizedPath(String rawPath,Collection<String> archivePaths){
         if(rawPath==null)return "";
         String path=ModClassifier.normalize(rawPath).trim();
         if(path.isEmpty()||ModClassifier.unsafe(path))return "";
         List<String> all=new ArrayList<>();
         if(archivePaths!=null)for(String value:archivePaths)if(value!=null)all.add(value);
-        String wrapper=commonModpackWrapper(all);
-        path=stripWrapper(path,wrapper);
-        if(ModClassifier.isPhotoFolderPath(path))return "";
+        return stripWrapper(path,commonModpackWrapper(all));
+    }
+
+    static String moduleIdForPath(String rawPath,Collection<String> archivePaths){
+        String path=normalizedPath(rawPath,archivePaths);
+        if(path.isEmpty()||ModClassifier.isPhotoFolderPath(path))return "";
         String confidence=ModClassifier.classify(path,new byte[0]).confidence;
         if("SKIP".equals(confidence)||"INFO".equals(confidence))return "";
         if("SAVE".equals(confidence))return "save-games";
