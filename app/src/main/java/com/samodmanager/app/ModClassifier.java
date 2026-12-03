@@ -12,7 +12,7 @@ final class ModClassifier {
         "handling.cfg","vehicles.ide","weapon.dat","ped.dat","peds.ide","timecyc.dat",
         "gta.dat","default.dat","carcols.dat","carmods.dat","water.dat","object.dat",
         "surface.dat","surfinfo.dat","popcycle.dat","pedstats.dat","shopping.dat"));
-    private static final Set<String> IMG=new HashSet<>(Arrays.asList("gta3","gta_int","player","cutscene","gta3.img","gta_int.img","player.img","cutscene.img"));
+    private static final Set<String> IMG=new HashSet<>(Arrays.asList("gta3","gta_int","player","cutscene","gta3.img","gta_int.img","player.img","cutscene.img","anim.img","cuts.img"));
     static String normalize(String p){return p.replace('\\','/');}
     static boolean unsafe(String p){
         p=normalize(p);
@@ -20,10 +20,21 @@ final class ModClassifier {
     }
     static String leaf(String p){return p.substring(p.lastIndexOf('/')+1);}
     static boolean has(String[] parts,String value){for(int i=0;i<parts.length-1;i++)if(parts[i].equals(value))return true;return false;}
+    static String canonicalImg(String name){
+        switch(name.toLowerCase(Locale.ROOT)){
+            case "anim": case "anim.img": return "anim/anim.img";
+            case "cuts": case "cuts.img": return "anim/cuts.img";
+            case "gta3": case "gta3.img": return "texdb/gta3.img";
+            case "gta_int": case "gta_int.img": return "texdb/gta_int.img";
+            case "player": case "player.img": return "texdb/player.img";
+            case "cutscene": case "cutscene.img": return "texdb/cutscene.img";
+            default: return "";
+        }
+    }
     static String container(String[] parts){
         String found="";
         for(int i=0;i<parts.length-1;i++)if(IMG.contains(parts[i])){
-            String v=parts[i].endsWith(".img")?parts[i]:parts[i]+".img";
+            String v=canonicalImg(parts[i]);
             if(!found.isEmpty()&&!found.equals(v))return "";
             found=v;
         }
@@ -46,7 +57,7 @@ final class ModClassifier {
             return result("Instrucciones","No se instala","INFO","Consultar instrucciones del autor");
         if(n.endsWith(".dff")){
             if(!rw(header,0x10)&&!rw(header,0x2b))return result("Modelo DFF","Sin confirmar","REVISAR","Cabecera RenderWare no reconocida");
-            return result("Modelo DFF",img.isEmpty()?"Buscar en índices IMG":img+" / "+n,img.isEmpty()?"REVISAR":"PROBABLE","Confirmar entrada original");
+            return result("Modelo DFF",img.isEmpty()?"Comparar con inventario de IMG Android":img+" / "+n,img.isEmpty()?"REVISAR":"PROBABLE",img.isEmpty()?"El nombre no identifica por sí solo el contenedor":"Contenedor Android identificado; comprobar que la entrada base exista");
         }
         if(n.endsWith(".txd"))
             return result("Textura TXD","Importar a texdb / identificar base","REVISAR",rw(header,0x16)?"Diccionario RenderWare; comprobar plataforma":"Cabecera no reconocida");
@@ -55,12 +66,11 @@ final class ModClassifier {
         if(n.endsWith(".ifp")){
             boolean signature=starts(header,"ANPK")||starts(header,"ANP3");
             if(!signature)return result("Animación IFP","Sin confirmar","REVISAR","Cabecera IFP no reconocida");
-            if(!img.isEmpty()&&has(parts,"anim"))return result("Animación IFP","Sin confirmar","REVISAR","Indicaciones de carpeta contradictorias");
-            if(!img.isEmpty())return result("Animación IFP",img+" / "+n,"PROBABLE","Contenedor indicado; verificar índice");
+            if(!img.isEmpty())return result("Animación IFP",img+" / "+n,"PROBABLE","Contenedor Android identificado; comprobar que la entrada base exista");
             if(n.equals("ped.ifp")||has(parts,"anim"))return result("Animación IFP","anim/"+n,"PROBABLE","Comprobar archivo original");
-            return result("Animación IFP","Buscar en anim/ e índices IMG","REVISAR","Sin indicación inequívoca");
+            return result("Animación IFP","Comparar con anim/anim.img, anim/cuts.img y anim/ped.ifp","REVISAR","El archivo IFP necesita comprobarse contra el inventario Android");
         }
-        if(n.endsWith(".col"))return result("Colisión",img.isEmpty()?"Buscar en índices IMG":img+" / "+n,"REVISAR","Validar entrada y formato");
+        if(n.endsWith(".col"))return result("Colisión",img.isEmpty()?"Comparar con inventario de IMG Android":img+" / "+n,"REVISAR","Validar entrada y formato antes de instalar");
         if(n.endsWith(".img"))return result("Contenedor IMG","Identificar contenedor original","REVISAR",starts(header,"VER2")?"IMG VER2; revisar reemplazo completo":"Cabecera no reconocida");
         if(n.endsWith(".ide")||n.endsWith(".ipl"))return result("Mapa / objetos","Identificar ruta data/maps","REVISAR","Comprobar registro en gta.dat");
         if(n.endsWith(".csa")||n.endsWith(".csi")||n.endsWith(".cs"))return result("Script CLEO","Directorio del cargador compatible","REVISAR","Código ejecutable; verificar versión y origen");
