@@ -31,7 +31,7 @@ final class ModPackInstallPlan {
         String summary(){
             return "Recursos seleccionados: "+files.size()+
                 "\nScripts CLEO: "+scriptFiles+
-                "\nRecursos DFF/TXD/IFP/COL dentro de IMG: "+imgResourceFiles+
+                "\nRecursos DFF/TXD/IFP dentro de IMG: "+imgResourceFiles+
                 "\nContenedores IMG que se reconstruirán: "+imgContainerCount+
                 "\nSustituciones directas TEXDB: "+fileSwapFiles+
                 "\nOtros archivos seleccionados omitidos: "+skippedSelected+
