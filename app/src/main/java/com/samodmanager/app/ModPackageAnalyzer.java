@@ -166,8 +166,9 @@ final class ModPackageAnalyzer {
         if(standalone>30)out.append("\n… y ").append(standalone-30).append(" TXD independientes más.\n");
         out.append("\nVALIDACIÓN Y DESTINOS\n");
         out.append("Cabeceras DFF no validadas: ").append(invalidDff).append(" · cabeceras TXD no validadas: ").append(invalidTxd).append("\n");
-        out.append("Los DFF del juego viven como entradas de IMG VER2: no se deben copiar como archivos sueltos al directorio data/files.\n");
-        out.append("Los TXD RenderWare no equivalen directamente a los grupos TEXDB Android (.dat/.tmb/.toc). No se copiarán como si fueran cachés TEXDB: hace falta conversión compatible o verificar un cargador de mods activo.\n");
+        out.append("Los DFF y TXD del juego viven como entradas de IMG VER2. Si el nombre coincide exactamente con una sola entrada del inventario, el instalador puede sustituir esa entrada reconstruyendo una copia del IMG.\n");
+        out.append("Los TXD RenderWare no son intercambiables con las cachés TEXDB Android (.dat/.tmb/.toc). Las imágenes PNG/DDS/TGA siguen necesitando conversión y no se copian directamente.\n");
+        out.append("Las animaciones IFP también requieren coincidencia exacta y única dentro de anim/anim.img o anim/cuts.img.\n");
         out.append("Este análisis solo agrupa y compara nombres/cabeceras. No modifica OBB, IMG, TEXDB ni archivos del juego.\n");
         return out.toString();
     }
