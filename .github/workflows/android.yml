@@ -55,6 +55,6 @@ jobs:
         run: cp app/build/outputs/apk/debug/app-debug.apk SA-Mod-Manager-0.7.1-debug.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: SA-Mod-Manager-0.7.0
-          path: SA-Mod-Manager-0.7.0-debug.apk
+          name: SA-Mod-Manager-0.7.1
+          path: SA-Mod-Manager-0.7.1-debug.apk
           retention-days: 7
