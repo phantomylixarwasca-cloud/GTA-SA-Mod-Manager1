@@ -52,3 +52,12 @@ RAR5 multivolume archives are rejected by inspecting the RAR5 main-volume header
 The ZIP and RAR inspectors now classify common showcase images (for example `Evo1.png` / `Evo2.png`, preview, screenshot, render, cover, logo and thumbnail names) and images inside documentation/preview folders as informational. README, license, changelog, credits and documentation files are also informational. These entries are listed separately as “Material informativo — se omite de la instalación” and excluded from the probable/review/blocked counts and actionable file preview.
 
 Ambiguous root-level images and images in texture folders are not silently discarded: they remain under review as possible source textures. The archive summary still counts all entries and reports the informational total. Both ZIP and RAR inspectors retain this distinction.
+
+
+## 0.3.7 — DFF/TXD package analysis and OBB inventory matching
+
+The read-only OBB scanner now extracts a compact local index of resource names from the supported IMG VER2 containers: `anim/anim.img`, `anim/cuts.img`, `texdb/gta3.img`, `texdb/gta_int.img`, `texdb/player.img`, and `texdb/cutscene.img`. Only safe directory names with valid sector ranges and DFF/TXD/COL/IFP extensions are stored in app preferences; IMG payloads and OBB files are not extracted or modified. The inventory is returned through the existing Shizuku scan response and stored locally by the app.
+
+ZIP and RAR analysis now validates the top-level RenderWare DFF/TXD chunk type and declared payload length against the actual entry size. It groups a DFF with an exact-basename TXD and numbered TXDs (for example `sentinel1.txd` through `sentinel6.txd`). Numbered files are described only as possible paintjob variants inferred from naming; their actual texture content is not decoded.
+
+For each DFF, the report compares the exact entry name with the saved OBB IMG inventory and reports the container if found. If no inventory or exact match exists, the destination remains unresolved instead of guessing. It explicitly warns that Android TEXDB cache groups (`.dat/.tmb/.toc`) are not interchangeable with standalone RenderWare TXD files. No installation, conversion, IMG rebuild, OBB write, or backup operation is performed in this release.
