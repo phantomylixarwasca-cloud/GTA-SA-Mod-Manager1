@@ -242,7 +242,7 @@ public class MainActivity extends Activity {
         for(int i=0;i<mods.length();i++){
             JSONObject m=mods.optJSONObject(i); if(m==null)continue;
             final int index=i;
-            LinearLayout c=panel(); add(c,title(m.optString("name"),18));
+            LinearLayout c=panel(); add(c,title("GTA SA Modpack",18));
             add(c,text(m.optString("summary"),14,MUTED));
             add(c,text(m.optString("planStatus","Solo analizado · Sin instalar"),13,ACCENT));
             Button info=button("Ver plan de instalación",()->showPlanDialog(m)); add(c,info);
