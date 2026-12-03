@@ -49,6 +49,15 @@ final class ImgV2Patcher {
             }
         }
         if(selectedObb==null)throw new IOException("No se encontró "+container+" dentro de los OBB del juego.");
+        if(output.getParentFile()==null||!output.getParentFile().isDirectory())
+            throw new IOException("La carpeta temporal para reconstruir IMG no existe.");
+        long sourceSize=selectedEntry==null?-1:selectedEntry.getSize();
+        if(sourceSize>0){
+            long required=sourceSize>=(MAX_IMG_BYTES-33554432L)/2?MAX_IMG_BYTES:sourceSize*2+33554432L;
+            if(output.getParentFile().getUsableSpace()<required)
+                throw new IOException("Espacio libre insuficiente para reconstruir "+container+
+                    ". Se necesita aproximadamente "+required+" bytes temporales.");
+        }
         File base=File.createTempFile("samm-base-img-",".img",output.getParentFile());
         try{
             try(ZipFile zip=new ZipFile(selectedObb);
