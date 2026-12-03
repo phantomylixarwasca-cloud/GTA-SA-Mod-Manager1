@@ -44,6 +44,12 @@ public class ImgV2InspectorTest {
         byte[] truncated=Arrays.copyOf(archive("x.dff",1,0,1),20);
         String shortTable=ImgV2Inspector.inspect(new ByteArrayInputStream(truncated),4096,10);
         check(shortTable.contains("tabla inválida")||shortTable.contains("truncada"),"reject truncated table");
-        System.out.println("5 IMG v2 parser cases passed");
+        java.util.Set<String> names=ImgV2Inspector.readResourceNames(
+            new ByteArrayInputStream(archive("sentinel.dff",1,0,1)),4096);
+        check(names.contains("sentinel.dff"),"read DFF inventory name");
+        java.util.Set<String> invalidNames=ImgV2Inspector.readResourceNames(
+            new ByteArrayInputStream(archive("outside.txd",2,0,1)),4096);
+        check(invalidNames.isEmpty(),"exclude out-of-range inventory entries");
+        System.out.println("7 IMG v2 parser cases passed");
     }
 }
