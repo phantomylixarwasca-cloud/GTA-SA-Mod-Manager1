@@ -43,3 +43,5 @@ The import picker and catalog now accept `.zip` and single-volume `.rar` package
 RAR safeguards: maximum compressed archive 1 GiB; maximum 10,000 entries; maximum 128 MiB per uncompressed entry; maximum 512 MiB total decoded data. Password-protected and multi-volume RARs are reported as unsupported in this version. Broken headers, unknown-size entries, and entries beyond the limits abort analysis. Import remains a preview only and does not modify game files.
 
 Junrar is distributed under the UnRAR license. This application uses it only to read and extract RAR contents for inspection; it does not implement RAR compression or create RAR-compatible archives. The license notice is bundled at `app/src/main/assets/licenses/JUNRAR-UNRAR-LICENSE.txt`.
+
+RAR5 multivolume archives are rejected by inspecting the RAR5 main-volume header, in addition to checking split-entry flags.
