@@ -229,6 +229,46 @@ final class ModPackInstallPlan {
         return name.endsWith(".dff")||name.endsWith(".txd")||name.endsWith(".ifp");
     }
 
+    private static boolean supportedTextureMember(String member,String group){
+        String file=member.substring(member.lastIndexOf('/')+1);
+        if(member.contains("/")||!file.startsWith(group+"."))return false;
+        String rest=file.substring(group.length()+1);
+        if(rest.equals("txt"))return true;
+        String[] parts=rest.split("\\.");
+        if(parts.length!=2)return false;
+        String format=parts[0],extension=parts[1];
+        return (format.equals("pvr")||format.equals("dxt")||format.equals("etc"))&&
+            (extension.equals("dat")||extension.equals("tmb")||extension.equals("toc"));
+    }
+
+    private static void validateTextureGroups(List<InstallItem> files)throws IOException{
+        boolean hasPlayerImg=false;
+        Map<String,Set<String>> groups=new LinkedHashMap<>();
+        for(InstallItem item:files){
+            String target=item.targetPath.toLowerCase(Locale.ROOT);
+            if(target.equals("texdb/player.img"))hasPlayerImg=true;
+            if(!target.startsWith("texdb/player/")&&!target.startsWith("texdb/playerhi/"))continue;
+            String[] parts=target.split("/");
+            if(parts.length!=3)continue;
+            String group=parts[1],file=parts[2];
+            if(file.equals(group+".txt"))continue;
+            String prefix=group+".";
+            if(!file.startsWith(prefix))continue;
+            String[] bits=file.substring(prefix.length()).split("\\.");
+            if(bits.length!=2)continue;
+            String format=bits[0],extension=bits[1];
+            if(!(format.equals("pvr")||format.equals("dxt")||format.equals("etc")))continue;
+            groups.computeIfAbsent(group+"/"+format,k->new HashSet<>()).add(extension);
+        }
+        if(!groups.isEmpty()&&!hasPlayerImg)
+            throw new IOException("La variante contiene caché TEXDB, pero falta player.img; se cancela para evitar una instalación incompleta.");
+        for(Map.Entry<String,Set<String>> entry:groups.entrySet()){
+            Set<String> extensions=entry.getValue();
+            if(!extensions.contains("dat")||!extensions.contains("tmb")||!extensions.contains("toc"))
+                throw new IOException("Grupo TEXDB incompleto ("+entry.getKey()+"). Se requieren .dat, .tmb y .toc.");
+        }
+    }
+
     private static boolean isCleoModsPath(String path){
         if(path==null)return false;
         for(String part:path.split("/"))if(compact(part).equals("cleomods"))return true;
