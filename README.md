@@ -34,3 +34,12 @@ Uses the inspected Android OBB layout as the canonical target map for explicit Z
 Observed Android OBB inventory (device scan, 2026-12-03): `anim/anim.img` (133 IFP), `anim/cuts.img` (444 IFP/CUT/DAT), `texdb/cutscene.img` (317 DFF), `texdb/gta3.img` (13,557 entries), `texdb/gta_int.img` (1,967 entries), and `texdb/player.img` (152 DFF). These are observed containers, not permission to overwrite OBB contents. The installer remains preview-only pending a verified ModLoader destination and a reversible write strategy.
 
 The ZIP classifier maps only explicit known IMG container paths and leaves ambiguous IFP files in review instead of guessing a standalone destination.
+
+
+## 0.3.5 — ZIP and RAR import
+
+The import picker and catalog now accept `.zip` and single-volume `.rar` packages. ZIP scanning remains streaming. RAR scanning uses Junrar 8.1.2 (Java; RAR formats through RAR7) against a temporary copy in the app cache, then removes that temporary copy after analysis. RAR payloads are decoded sequentially into a bounded discard stream that retains only the first 16 bytes needed for file classification; no archive entries are written to shared storage or to GTA SA.
+
+RAR safeguards: maximum compressed archive 1 GiB; maximum 10,000 entries; maximum 128 MiB per uncompressed entry; maximum 512 MiB total decoded data. Password-protected and multi-volume RARs are reported as unsupported in this version. Broken headers, unknown-size entries, and entries beyond the limits abort analysis. Import remains a preview only and does not modify game files.
+
+Junrar is distributed under the UnRAR license. This application uses it only to read and extract RAR contents for inspection; it does not implement RAR compression or create RAR-compatible archives. The license notice is bundled at `app/src/main/assets/licenses/JUNRAR-UNRAR-LICENSE.txt`.
