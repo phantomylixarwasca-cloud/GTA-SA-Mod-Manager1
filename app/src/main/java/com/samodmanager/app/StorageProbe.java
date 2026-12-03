@@ -197,15 +197,13 @@ final class StorageProbe {
     }
 
     private static String inventoryContainer(String path){
-        switch(path){
-            case "anim/anim.img": return "anim/anim.img";
-            case "anim/cuts.img": return "anim/cuts.img";
-            case "texdb/gta3.img": return "texdb/gta3.img";
-            case "texdb/gta_int.img": return "texdb/gta_int.img";
-            case "texdb/player.img": return "texdb/player.img";
-            case "texdb/cutscene.img": return "texdb/cutscene.img";
-            default: return "";
-        }
+        if(path==null)return "";
+        String normalized=path.replace('\\','/').toLowerCase(Locale.ROOT);
+        String[] supported={"anim/anim.img","anim/cuts.img","texdb/gta3.img",
+            "texdb/gta_int.img","texdb/player.img","texdb/cutscene.img"};
+        for(String container:supported)
+            if(normalized.equals(container)||normalized.endsWith("/"+container))return container;
+        return "";
     }
 
     static void writeProbe(Path root,StringBuilder out){
