@@ -9,6 +9,7 @@ public class ModClassifierTest {
         destination("pack/cars/gta3.img/infernus.dff",rw(16),"texdb/gta3.img / infernus.dff","gta3 Android container");
         check(ModClassifier.classify("cars/infernus.dff",rw(16)).confidence.equals("REVISAR"),"unknown IMG");
         destination("x/anim/ped.ifp","ANP3".getBytes(),"anim/ped.ifp","standalone ped animation");
+        check(ModClassifier.classify("x/anim/run.ifp","ANP3".getBytes()).confidence.equals("REVISAR"),"ambiguous IFP in anim folder");
         destination("x/gta3.img/bomber.ifp","ANPK".getBytes(),"texdb/gta3.img / bomber.ifp","IFP inside gta3 IMG");
         destination("pack/anim.img/walk.dff",rw(16),"anim/anim.img / walk.dff","animation IMG path");
         destination("pack/cuts.img/scene.ifp","ANPK".getBytes(),"anim/cuts.img / scene.ifp","cutscene animation IMG path");
@@ -22,6 +23,6 @@ public class ModClassifierTest {
         check(ModClassifier.classify("fake.dff",new byte[0]).confidence.equals("REVISAR"),"bad header");
         check(ModClassifier.classify("x/mod.so",new byte[0]).confidence.equals("REVISAR"),"native plugin");
         check(ModClassifier.classify("pack/textures/road.png",new byte[0]).confidence.equals("REVISAR"),"ambiguous texture");
-        System.out.println("16 classifier cases passed");
+        System.out.println("17 classifier cases passed");
     }
 }
