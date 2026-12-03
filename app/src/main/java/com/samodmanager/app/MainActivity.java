@@ -26,12 +26,13 @@ import org.json.*;
 
 public class MainActivity extends Activity {
     private static final String GAME = "com.rockstargames.gtasa";
-    private static final int PICK = 100;
+    private static final int PICK = 100, EXPORT_SAVE = 101, IMPORT_SAVE = 102;
     private static final int BG = 0xff101418, PANEL = 0xff20282e, ACCENT = 0xffa6e47a, MUTED = 0xffb1bfc7;
     private LinearLayout root, catalog;
     private TextView status,accessStatus;
     private AccessController access;
     private Button importButton;
+    private File pendingSaveExport;
     private JSONArray mods = new JSONArray();
     private int dp(float n) { return (int)(n * getResources().getDisplayMetrics().density + .5f); }
     private GradientDrawable rounded(int color) {
@@ -65,7 +66,7 @@ public class MainActivity extends Activity {
             v.setPadding(dp(20)+bars.left,dp(28)+bars.top,dp(20)+bars.right,dp(28)+bars.bottom); return i;
         });
         sc.addView(root); setContentView(sc);
-        add(root,text("SA / MOD TOOLS     •     0.4.1",13,ACCENT));
+        add(root,text("SA / MOD TOOLS     •     0.4.2",13,ACCENT));
         add(root,title("SA Mod Manager",32));
         add(root,text("Gestión directa de Android_unprotected, análisis OBB y reconocimiento de modelos DFF/TXD.",16,MUTED));
         LinearLayout game=panel(); add(game,title("GTA San Andreas clásico",20));
@@ -77,8 +78,13 @@ public class MainActivity extends Activity {
         add(root,accessPanel());
         LinearLayout savePanel=panel();
         add(savePanel,title("Gestor de partidas guardadas",20));
-        add(savePanel,text("Busca partidas dentro de Android_unprotected/data del juego. La búsqueda es de solo lectura y no presupone una carpeta de destino.",14,MUTED));
+        add(savePanel,text("Detecta partidas en la ruta confirmada. Puedes exportarlas, crear copias privadas y restaurarlas desde un archivo. Cierra GTA SA antes de cualquier operación.",14,MUTED));
         add(savePanel,button("Buscar partidas guardadas",()->runSaveGameProbe()));
+        add(savePanel,button("Exportar partida detectada",()->chooseSaveToExport()));
+        add(savePanel,button("Crear copia de seguridad local",()->confirmBackupSaves()));
+        add(savePanel,button("Restaurar copia local",()->chooseLocalBackupToRestore()));
+        add(savePanel,button("Importar / restaurar desde archivo",()->openSaveImportPicker()));
+        add(savePanel,text("Las copias locales se guardan en el almacenamiento privado de la app. Exporta una partida para conservarla fuera del dispositivo o de la aplicación.",12,MUTED));
         add(root,savePanel);
         importButton=button("＋  Importar mod ZIP / RAR",()->{
             Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -167,13 +173,155 @@ public class MainActivity extends Activity {
             runOnUiThread(()->{if(!isDestroyed()&&!isFinishing())showAccessReport(report);});
         },"direct-modloader-probe").start();
     }
+    private Path gameDataRoot(){
+        int userId=android.os.Process.myUid()/100000;
+        return Paths.get("/storage/emulated/"+userId+"/Android_unprotected/data/"+GAME);
+    }
+    private File saveBackupDirectory(){return new File(getFilesDir(),"save_backups");}
     private void runSaveGameProbe(){
         new Thread(()->{
-            int userId=android.os.Process.myUid()/100000;
-            java.nio.file.Path gameData=Paths.get("/storage/emulated/"+userId+"/Android_unprotected/data/"+GAME);
-            String report=SaveGameProbe.inspect(gameData);
+            String report=SaveGameProbe.inspect(gameDataRoot());
             runOnUiThread(()->{if(!isDestroyed()&&!isFinishing())showAccessReport(report);});
         },"direct-savegame-probe").start();
+    }
+    private void chooseSaveToExport(){
+        new Thread(()->{
+            try{
+                List<SaveGameManager.SaveEntry> entries=SaveGameManager.find(gameDataRoot());
+                runOnUiThread(()->{
+                    if(isFinishing()||isDestroyed())return;
+                    if(entries.isEmpty()){toast("No se encontraron partidas GTASAsfN.b en files/.");return;}
+                    if(entries.size()==1){launchSaveExport(entries.get(0).path.toFile());return;}
+                    String[] labels=new String[entries.size()];
+                    for(int i=0;i<entries.size();i++)labels[i]=entries.get(i).label();
+                    new AlertDialog.Builder(this).setTitle("Selecciona la partida")
+                        .setItems(labels,(d,which)->launchSaveExport(entries.get(which).path.toFile())).show();
+                });
+            }catch(Exception e){runOnUiThread(()->toast("No se pudo listar las partidas: "+e.getMessage()));}
+        },"list-saves-for-export").start();
+    }
+    private void launchSaveExport(File source){
+        if(source==null||!source.isFile()){toast("La partida ya no está disponible.");return;}
+        pendingSaveExport=source;
+        Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("application/octet-stream");
+        intent.putExtra(Intent.EXTRA_TITLE,source.getName());
+        try{startActivityForResult(intent,EXPORT_SAVE);}
+        catch(Exception e){pendingSaveExport=null;toast("No se pudo abrir el selector de destino.");}
+    }
+    private void exportSave(Uri destination,File source){
+        new Thread(()->{
+            String result;
+            try(OutputStream output=getContentResolver().openOutputStream(destination)){
+                if(output==null)throw new IOException("No se pudo abrir el destino elegido.");
+                long bytes=SaveGameManager.copyToOutput(source,output);
+                result="Partida exportada correctamente.\nArchivo: "+source.getName()+"\nTamaño: "+bytes+" bytes.\n\nEl archivo de origen no fue modificado.";
+            }catch(Exception e){result="No se pudo exportar la partida: "+e.getMessage();}
+            final String message=result;
+            runOnUiThread(()->showSaveOperationResult("Exportación de partida",message));
+        },"export-save-game").start();
+    }
+    private void openSaveImportPicker(){
+        Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.setType("*/*");intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try{startActivityForResult(intent,IMPORT_SAVE);}
+        catch(Exception e){toast("No se pudo abrir el selector de archivos.");}
+    }
+    private void beginSaveImport(Uri source){
+        String selectedName=name(source);
+        String saveName=SaveGameManager.canonicalSaveName(selectedName);
+        if(saveName==null){toast("Archivo no compatible. Selecciona una partida llamada GTASAsfN.b.");return;}
+        Path target=gameDataRoot().resolve("files").resolve(saveName);
+        boolean replacing=java.nio.file.Files.exists(target,java.nio.file.LinkOption.NOFOLLOW_LINKS);
+        String message="Se importará "+saveName+" en:\n"+target+
+            (replacing?"\n\nEl destino ya existe. Antes de reemplazarlo se creará una copia privada automática.":
+                "\n\nEl destino no existe; se creará como una nueva ranura.")+
+            "\n\nCierra GTA San Andreas antes de continuar.";
+        new AlertDialog.Builder(this).setTitle("Confirmar importación de partida").setMessage(message)
+            .setNegativeButton("Cancelar",null)
+            .setPositiveButton("Importar",(d,w)->performSaveImport(source,saveName)).show();
+    }
+    private void performSaveImport(Uri source,String saveName){
+        new Thread(()->{
+            String result;
+            try(InputStream input=getContentResolver().openInputStream(source)){
+                if(input==null)throw new IOException("No se pudo abrir el archivo seleccionado.");
+                SaveGameManager.RestoreResult restored=SaveGameManager.restore(input,saveName,gameDataRoot(),saveBackupDirectory());
+                result="Partida importada correctamente.\nDestino: "+restored.target+"\nTamaño: "+restored.bytes+" bytes."+
+                    (restored.backup!=null?"\nCopia automática del archivo anterior: "+restored.backup.getAbsolutePath():
+                        "\nNo había una partida anterior que respaldar.")+
+                    "\n\nCierra y vuelve a abrir GTA San Andreas para comprobarla.";
+            }catch(Exception e){result="No se pudo importar la partida: "+e.getMessage();}
+            final String message=result;
+            runOnUiThread(()->showSaveOperationResult("Importación de partida",message));
+        },"import-save-game").start();
+    }
+    private void confirmBackupSaves(){
+        new Thread(()->{
+            try{
+                List<SaveGameManager.SaveEntry> entries=SaveGameManager.find(gameDataRoot());
+                runOnUiThread(()->{
+                    if(isFinishing()||isDestroyed())return;
+                    if(entries.isEmpty()){toast("No se encontraron partidas para respaldar.");return;}
+                    new AlertDialog.Builder(this).setTitle("Crear copia de seguridad")
+                        .setMessage("Se crearán "+entries.size()+" copia(s) privadas dentro de SA Mod Manager. Las partidas originales no se modificarán.\n\nPara conservarlas fuera de la app, utiliza Exportar partida.")
+                        .setNegativeButton("Cancelar",null)
+                        .setPositiveButton("Crear copias",(d,w)->createLocalBackups(entries)).show();
+                });
+            }catch(Exception e){runOnUiThread(()->toast("No se pudieron buscar partidas: "+e.getMessage()));}
+        },"prepare-save-backup").start();
+    }
+    private void createLocalBackups(List<SaveGameManager.SaveEntry> entries){
+        new Thread(()->{
+            SaveGameManager.BackupBatch batch=SaveGameManager.backupAll(entries,saveBackupDirectory());
+            StringBuilder report=new StringBuilder("Copias creadas: "+batch.backups.size()+" de "+entries.size()+".");
+            for(File backup:batch.backups)report.append("\n• ").append(backup.getName());
+            if(!batch.errors.isEmpty()){
+                report.append("\n\nErrores:");
+                for(String error:batch.errors)report.append("\n• ").append(error);
+            }
+            report.append("\n\nUbicación privada: ").append(saveBackupDirectory().getAbsolutePath());
+            final String message=report.toString();
+            runOnUiThread(()->showSaveOperationResult("Copia de seguridad",message));
+        },"create-save-backups").start();
+    }
+    private void chooseLocalBackupToRestore(){
+        new Thread(()->{
+            try{
+                List<File> backups=SaveGameManager.listBackups(saveBackupDirectory());
+                runOnUiThread(()->{
+                    if(isFinishing()||isDestroyed())return;
+                    if(backups.isEmpty()){toast("Todavía no hay copias locales.");return;}
+                    String[] labels=new String[backups.size()];
+                    for(int i=0;i<backups.size();i++)labels[i]=backups.get(i).getName();
+                    new AlertDialog.Builder(this).setTitle("Selecciona una copia local")
+                        .setItems(labels,(d,which)->confirmLocalBackupRestore(backups.get(which))).show();
+                });
+            }catch(Exception e){runOnUiThread(()->toast("No se pudieron listar las copias: "+e.getMessage()));}
+        },"list-save-backups").start();
+    }
+    private void confirmLocalBackupRestore(File backup){
+        new AlertDialog.Builder(this).setTitle("Restaurar copia local")
+            .setMessage("Se restaurará "+backup.getName()+". Si la ranura actual existe, se respaldará automáticamente antes de reemplazarla.\n\nCierra GTA San Andreas antes de continuar.")
+            .setNegativeButton("Cancelar",null)
+            .setPositiveButton("Restaurar",(d,w)->performLocalBackupRestore(backup)).show();
+    }
+    private void performLocalBackupRestore(File backup){
+        new Thread(()->{
+            String result;
+            try{
+                SaveGameManager.RestoreResult restored=SaveGameManager.restoreBackup(backup,gameDataRoot(),saveBackupDirectory());
+                result="Copia restaurada correctamente.\nDestino: "+restored.target+"\nTamaño: "+restored.bytes+" bytes."+
+                    (restored.backup!=null?"\nLa versión que estaba instalada se guardó en: "+restored.backup.getAbsolutePath():"");
+            }catch(Exception e){result="No se pudo restaurar la copia: "+e.getMessage();}
+            final String message=result;
+            runOnUiThread(()->showSaveOperationResult("Restauración de copia",message));
+        },"restore-save-backup").start();
+    }
+    private void showSaveOperationResult(String titleText,String message){
+        if(isFinishing()||isDestroyed())return;
+        new AlertDialog.Builder(this).setTitle(titleText).setMessage(message).setPositiveButton("Cerrar",null).show();
     }
     private Set<String> loadObbInventory(){
         Set<String> inventory=new LinkedHashSet<>();
@@ -370,25 +518,32 @@ public class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==EXPORT_SAVE){
+            File source=pendingSaveExport;pendingSaveExport=null;
+            if(result==RESULT_OK&&data!=null&&data.getData()!=null&&source!=null)exportSave(data.getData(),source);
+            return;
+        }
+        if(request==IMPORT_SAVE){
+            if(result==RESULT_OK&&data!=null&&data.getData()!=null)beginSaveImport(data.getData());
+            return;
+        }
         if(request!=PICK||result!=RESULT_OK||data==null||data.getData()==null)return;
         Uri u=data.getData();
         try{
             int grantFlags=data.getFlags()&(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-            if((grantFlags&Intent.FLAG_GRANT_READ_URI_PERMISSION)!=0)
-                getContentResolver().takePersistableUriPermission(u,grantFlags);
+            if((grantFlags&Intent.FLAG_GRANT_READ_URI_PERMISSION)!=0)getContentResolver().takePersistableUriPermission(u,grantFlags);
         }catch(Exception ignored){}
-        importButton.setEnabled(false); importButton.setText("Analizando ZIP / RAR...");
+        importButton.setEnabled(false);importButton.setText("Analizando ZIP / RAR...");
         new Thread(()->{
-            try {
-                JSONObject m=inspect(u);
-                m.put("sourceUri",u.toString());
+            try{
+                JSONObject m=inspect(u);m.put("sourceUri",u.toString());
                 runOnUiThread(()->{
                     if(isFinishing()||isDestroyed())return;
-                    if(mods.length()>=100){toast("Catálogo lleno (100 archivos).");}
+                    if(mods.length()>=100)toast("Catálogo lleno (100 archivos).");
                     else{mods.put(m);save();refresh();toast("Mod analizado. No se han cambiado archivos.");}
                     importButton.setEnabled(true);importButton.setText("＋  Importar mod ZIP / RAR");
                 });
-            } catch(Exception ex){runOnUiThread(()->{
+            }catch(Exception ex){runOnUiThread(()->{
                 if(isFinishing()||isDestroyed())return;
                 importButton.setEnabled(true);importButton.setText("＋  Importar mod ZIP / RAR");
                 toast("No se pudo analizar: "+ex.getMessage());

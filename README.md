@@ -97,3 +97,10 @@ Recognized save-game files (including GTASAsfN.b and save extensions inside know
 Adds a dedicated Save Games panel that searches the user's Android_unprotected game-data tree for recognized GTA SA save files. The search is bounded by depth and entry count, ignores Photos directories, and reports relative paths and file sizes only. It does not read save contents or create, copy, replace, or delete files.
 
 The detected path is evidence for a later explicit import/export workflow; it is not treated as a confirmed install target. Save-game import, export, backup and restore remain disabled until a real destination is verified and the user confirms each write.
+
+
+## 0.4.2 — Explicit save-game backup, export and restore
+
+Uses the observed Android_unprotected/data/com.rockstargames.gtasa/files/ directory as the save location only after the read-only device scan identified it. The save manager lists standard GTASAsfN.b slots in that existing directory; it does not create an unverified game path. Users can export a selected save through Android's document picker, create local private backups, restore a selected local backup, or import a save file whose name matches GTASAsfN.b.
+
+Before replacing an existing slot, the manager creates a uniquely named private backup and verifies its byte count. Restore writes to a temporary file in the same existing files/ directory and moves it into place only after a bounded copy completes. Local backups are stored under the app's private files directory; uninstalling the app removes them, so export important saves to user-selected storage. Save transfers are limited to 16 MiB, empty files and unsafe names are rejected, and all restore operations require explicit confirmation. The app never edits OBB, IMG or TEXDB files. Close GTA SA before importing or restoring a save. Tests cover discovery, backup, export, overwrite protection, restore, path/name validation and size limits.
