@@ -42,5 +42,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: SA-Mod-Manager-0.4.1
-          path: SA-Mod-Manager-0.4.0-debug.apk
+          path: SA-Mod-Manager-0.4.1-debug.apk
           retention-days: 7
