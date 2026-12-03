@@ -169,6 +169,10 @@ final class ImgV2Patcher {
                         }
                     }
                     long written=out.getFilePointer()-start;
+                    if(entry.replacement!=null&&written!=entry.newDataBytes)
+                        throw new IOException("Tamaño cambió durante la reconstrucción de "+entry.name);
+                    if(written>entry.newSectors*SECTOR)
+                        throw new IOException("El recurso excede los sectores reservados: "+entry.name);
                     writeZeros(out,entry.newSectors*SECTOR-written);
                 }
                 out.setLength(finalBytes);
