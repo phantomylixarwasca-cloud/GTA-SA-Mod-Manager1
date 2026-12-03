@@ -17,6 +17,8 @@ import android.widget.*;
 import java.io.*;
 import java.util.*;
 import java.util.zip.*;
+import com.github.junrar.Archive;
+import com.github.junrar.rarfile.FileHeader;
 import org.json.*;
 
 public class MainActivity extends Activity {
@@ -60,7 +62,7 @@ public class MainActivity extends Activity {
             v.setPadding(dp(20)+bars.left,dp(28)+bars.top,dp(20)+bars.right,dp(28)+bars.bottom); return i;
         });
         sc.addView(root); setContentView(sc);
-        add(root,text("SA / MOD TOOLS     •     0.3.4",13,ACCENT));
+        add(root,text("SA / MOD TOOLS     •     0.3.5",13,ACCENT));
         add(root,title("SA Mod Manager",32));
         add(root,text("Reconoce los contenedores reales de GTA SA Android.",16,MUTED));
         LinearLayout game=panel(); add(game,title("GTA San Andreas clásico",20));
@@ -70,9 +72,11 @@ public class MainActivity extends Activity {
             if(i!=null) startActivity(i); else toast("Juego clásico no detectado.");
         })); add(root,game);
         add(root,accessPanel());
-        importButton=button("＋  Importar mod ZIP",()->{
+        importButton=button("＋  Importar mod ZIP / RAR",()->{
             Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);
-            i.setType("*/*"); i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("*/*");
+            i.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"application/zip","application/x-rar-compressed","application/vnd.rar","application/x-rar","application/octet-stream"});
+            i.addCategory(Intent.CATEGORY_OPENABLE);
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
             startActivityForResult(i,PICK);
         }); add(root,importButton);
@@ -150,13 +154,13 @@ public class MainActivity extends Activity {
         try(Cursor c=getContentResolver().query(u,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){
             if(c!=null&&c.moveToFirst())return c.getString(0);
         }catch(Exception ignored){}
-        return "Archivo ZIP";
+        return "Archivo comprimido";
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
         if(request!=PICK||result!=RESULT_OK||data==null||data.getData()==null)return;
         Uri u=data.getData();
-        importButton.setEnabled(false); importButton.setText("Analizando...");
+        importButton.setEnabled(false); importButton.setText("Analizando ZIP / RAR...");
         new Thread(()->{
             try {
                 JSONObject m=inspect(u);
@@ -164,7 +168,7 @@ public class MainActivity extends Activity {
                     if(isFinishing()||isDestroyed())return;
                     if(mods.length()>=100){toast("Catálogo lleno (100 archivos).");}
                     else{mods.put(m);save();refresh();toast("Mod analizado. No se han cambiado archivos.");}
-                    importButton.setEnabled(true);importButton.setText("＋  Importar mod ZIP");
+                    importButton.setEnabled(true);importButton.setText("＋  Importar mod ZIP / RAR");
                 });
             } catch(Exception ex){runOnUiThread(()->{
                 if(isFinishing()||isDestroyed())return;
@@ -174,6 +178,14 @@ public class MainActivity extends Activity {
         }).start();
     }
     private JSONObject inspect(Uri u)throws Exception {
+        String archiveName=name(u);
+        ArchiveFormat.Kind kind=ArchiveFormat.fromName(archiveName);
+        if(kind==ArchiveFormat.Kind.RAR)return inspectRar(u,archiveName);
+        if(kind==ArchiveFormat.Kind.ZIP)return inspectZip(u,archiveName);
+        throw new IOException("Formato no compatible. Selecciona un archivo .ZIP o .RAR.");
+    }
+
+    private JSONObject inspectZip(Uri u,String archiveName)throws Exception {
         Map<String,Integer> count=new LinkedHashMap<>();
         Map<String,Integer> destinations=new HashMap<>();
         Set<String> paths=new HashSet<>();
@@ -221,7 +233,7 @@ public class MainActivity extends Activity {
         if(conflicts>0)flags+=" · "+conflicts+" posibles conflictos";
         if(files>150)preview.append("… Vista limitada a 150 archivos; los conteos incluyen todos.");
         JSONObject m=new JSONObject();
-        m.put("name",name(u));m.put("summary",summary.toString());
+        m.put("name",archiveName);m.put("summary",summary.toString());
         m.put("planStatus",flags+" · Sin instalar");
         m.put("preview",flags+"\nDestinos orientativos, no verificados contra el juego.\n\n"+preview);
         return m;
