@@ -24,18 +24,19 @@ jobs:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - name: Verify Android SDK
         run: sdkmanager --version
-      - name: Test ZIP and IMG parsers
+      - name: Test archive formats and IMG parsers
         run: |
           mkdir -p /tmp/mod-tests
-          javac -encoding UTF-8 -d /tmp/mod-tests app/src/main/java/com/samodmanager/app/ModClassifier.java tests/ModClassifierTest.java app/src/main/java/com/samodmanager/app/ImgV2Inspector.java tests/ImgV2InspectorTest.java
+          javac -encoding UTF-8 -d /tmp/mod-tests app/src/main/java/com/samodmanager/app/ArchiveFormat.java tests/ArchiveFormatTest.java app/src/main/java/com/samodmanager/app/ModClassifier.java tests/ModClassifierTest.java app/src/main/java/com/samodmanager/app/ImgV2Inspector.java tests/ImgV2InspectorTest.java
+          java -cp /tmp/mod-tests com.samodmanager.app.ArchiveFormatTest
           java -cp /tmp/mod-tests com.samodmanager.app.ModClassifierTest
           java -cp /tmp/mod-tests com.samodmanager.app.ImgV2InspectorTest
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
       - name: Name APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk SA-Mod-Manager-0.3.4-debug.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk SA-Mod-Manager-0.3.5-debug.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: SA-Mod-Manager-0.3.4
-          path: SA-Mod-Manager-0.3.4-debug.apk
+          name: SA-Mod-Manager-0.3.5
+          path: SA-Mod-Manager-0.3.5-debug.apk
           retention-days: 7
