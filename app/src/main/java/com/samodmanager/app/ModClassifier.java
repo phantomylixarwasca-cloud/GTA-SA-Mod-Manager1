@@ -24,6 +24,29 @@ final class ModClassifier {
         return p.startsWith("/")||p.matches("^[A-Za-z]:.*")||p.indexOf('\0')>=0||Arrays.asList(p.split("/")).contains("..");
     }
     static String leaf(String p){return p.substring(p.lastIndexOf('/')+1);}
+    static boolean isPhotoFolderPath(String path){
+        String normalized=normalize(path).toLowerCase(Locale.ROOT);
+        for(String part:normalized.split("/"))if(part.equals("photos")||part.equals("photo"))return true;
+        return false;
+    }
+    static boolean isSaveGamePath(String path){
+        String normalized=normalize(path).toLowerCase(Locale.ROOT);
+        String file=leaf(normalized);
+        if(file.matches("gtasasf[0-9]+\\.b"))return true;
+        int dot=file.lastIndexOf('.');
+        if(dot<0)return false;
+        String ext=file.substring(dot+1);
+        if(!(ext.equals("b")||ext.equals("sav")||ext.equals("save")||ext.equals("savestate")||ext.equals("state")))return false;
+        for(String part:normalized.split("/")){
+            String folder=part.replaceAll("[\\s_-]","");
+            if(folder.equals("save")||folder.equals("saves")||folder.equals("savegame")||
+                folder.equals("savegames")||folder.equals("savedgame")||folder.equals("savedgames")||
+                folder.equals("savedata")||folder.equals("savefiles")||folder.equals("gamesaves")||
+                folder.equals("partida")||folder.equals("partidas")||folder.equals("partidaguardada")||
+                folder.equals("partidasguardadas"))return true;
+        }
+        return false;
+    }
     static boolean has(String[] parts,String value){for(int i=0;i<parts.length-1;i++)if(parts[i].equals(value))return true;return false;}
     static String canonicalImg(String name){
         switch(name.toLowerCase(Locale.ROOT)){
@@ -83,6 +106,8 @@ final class ModClassifier {
     static Result classify(String path,byte[] header){
         if(unsafe(path))return result("Bloqueado","Ninguno","BLOQUEADO","Ruta insegura");
         String p=normalize(path).toLowerCase(Locale.ROOT), n=leaf(p);
+        if(isPhotoFolderPath(p))return result("Carpeta de capturas","No se instala","SKIP","La carpeta Photos contiene material visual de referencia y se excluye por completo del análisis instalable");
+        if(isSaveGamePath(p))return result("Partida guardada","Gestor de partidas","SAVE","Se administra por separado; no se instala junto con los mods");
         String[] parts=p.split("/");
         String img=container(parts);
         if(n.matches(".+\\.(dxt|etc|pvr|unc)\\.(dat|toc|tmb)"))
