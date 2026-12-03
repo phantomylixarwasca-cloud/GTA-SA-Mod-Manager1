@@ -65,7 +65,7 @@ public class MainActivity extends Activity {
             v.setPadding(dp(20)+bars.left,dp(28)+bars.top,dp(20)+bars.right,dp(28)+bars.bottom); return i;
         });
         sc.addView(root); setContentView(sc);
-        add(root,text("SA / MOD TOOLS     •     0.3.9",13,ACCENT));
+        add(root,text("SA / MOD TOOLS     •     0.4.1",13,ACCENT));
         add(root,title("SA Mod Manager",32));
         add(root,text("Gestión directa de Android_unprotected, análisis OBB y reconocimiento de modelos DFF/TXD.",16,MUTED));
         LinearLayout game=panel(); add(game,title("GTA San Andreas clásico",20));
@@ -75,6 +75,11 @@ public class MainActivity extends Activity {
             if(i!=null) startActivity(i); else toast("Juego clásico no detectado.");
         })); add(root,game);
         add(root,accessPanel());
+        LinearLayout savePanel=panel();
+        add(savePanel,title("Gestor de partidas guardadas",20));
+        add(savePanel,text("Busca partidas dentro de Android_unprotected/data del juego. La búsqueda es de solo lectura y no presupone una carpeta de destino.",14,MUTED));
+        add(savePanel,button("Buscar partidas guardadas",()->runSaveGameProbe()));
+        add(root,savePanel);
         importButton=button("＋  Importar mod ZIP / RAR",()->{
             Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);
             i.setType("*/*");
@@ -161,6 +166,14 @@ public class MainActivity extends Activity {
             String report=ModLoaderProbe.inspect(gameData);
             runOnUiThread(()->{if(!isDestroyed()&&!isFinishing())showAccessReport(report);});
         },"direct-modloader-probe").start();
+    }
+    private void runSaveGameProbe(){
+        new Thread(()->{
+            int userId=android.os.Process.myUid()/100000;
+            java.nio.file.Path gameData=Paths.get("/storage/emulated/"+userId+"/Android_unprotected/data/"+GAME);
+            String report=SaveGameProbe.inspect(gameData);
+            runOnUiThread(()->{if(!isDestroyed()&&!isFinishing())showAccessReport(report);});
+        },"direct-savegame-probe").start();
     }
     private Set<String> loadObbInventory(){
         Set<String> inventory=new LinkedHashSet<>();
