@@ -65,11 +65,17 @@ public class ImgV2PatcherTest {
             File newDff=resource(dir,"new.dff",rw(0x10));
             byte[] txd=rw(0x16);txd[12]=77;File newTxd=resource(dir,"new.txd",txd);
             File newIfp=resource(dir,"new.ifp",ifp("ANP3"));
+            File addedDff=resource(dir,"newcar.dff",rw(0x10));
+            File addedTxd=resource(dir,"newcar.txd",rw(0x16));
+            File addedIfp=resource(dir,"run.ifp",ifp("ANPK"));
             File output=new File(dir,"patched.img");
             ImgV2Patcher.patchFile(base,Arrays.asList(
                 new ImgV2Patcher.Replacement("model.dff",newDff),
                 new ImgV2Patcher.Replacement("texture.txd",newTxd),
-                new ImgV2Patcher.Replacement("ped.ifp",newIfp)
+                new ImgV2Patcher.Replacement("ped.ifp",newIfp),
+                new ImgV2Patcher.Replacement("newcar.dff",addedDff),
+                new ImgV2Patcher.Replacement("newcar.txd",addedTxd),
+                new ImgV2Patcher.Replacement("run.ifp",addedIfp)
             ),output);
             String report;
             try(InputStream in=new FileInputStream(output)){report=ImgV2Inspector.inspect(in,output.length(),0);}
@@ -77,17 +83,19 @@ public class ImgV2PatcherTest {
             check(Arrays.equals(readEntryPrefix(output,"model.dff"),Arrays.copyOf(rw(0x10),4)),"DFF replacement is present");
             check(Arrays.equals(readEntryPrefix(output,"texture.txd"),Arrays.copyOf(rw(0x16),4)),"TXD replacement is present");
             check(Arrays.equals(readEntryPrefix(output,"ped.ifp"),Arrays.copyOf(ifp("ANP3"),4)),"IFP replacement is present");
-            check(output.length()>=base.length(),"rebuilt IMG has complete sector payloads");
+            check(output.length()>base.length(),"rebuilt IMG includes added resources and complete sectors");
             Set<String> names;
             try(InputStream in=new FileInputStream(output)){names=ImgV2Inspector.readResourceNames(in,output.length());}
             check(names.contains("model.dff")&&names.contains("texture.txd")&&names.contains("ped.ifp"),
                 "rebuilt IMG directory still exposes all original resource names");
-
-            boolean missing=false;
-            try{ImgV2Patcher.patchFile(base,Collections.singletonList(
-                new ImgV2Patcher.Replacement("missing.dff",newDff)),new File(dir,"missing.img"));}
-            catch(IOException expected){missing=true;}
-            check(missing,"missing base entry is rejected");
+            check(names.contains("newcar.dff")&&names.contains("newcar.txd")&&names.contains("run.ifp"),
+                "new DFF TXD and IFP entries are added to the IMG directory");
+            check(Arrays.equals(readEntryPrefix(output,"newcar.dff"),Arrays.copyOf(rw(0x10),4)),
+                "new DFF payload is present");
+            check(Arrays.equals(readEntryPrefix(output,"newcar.txd"),Arrays.copyOf(rw(0x16),4)),
+                "new TXD payload is present");
+            check(Arrays.equals(readEntryPrefix(output,"run.ifp"),Arrays.copyOf(ifp("ANPK"),4)),
+                "new IFP payload is present");
 
             boolean duplicate=false;
             try{ImgV2Patcher.patchFile(base,Arrays.asList(
@@ -95,7 +103,7 @@ public class ImgV2PatcherTest {
                 new ImgV2Patcher.Replacement("MODEL.DFF",newDff)),new File(dir,"duplicate.img"));}
             catch(IOException expected){duplicate=true;}
             check(duplicate,"duplicate replacement names are rejected");
-            System.out.println("8 IMG VER2 patcher checks passed");
+            System.out.println("11 IMG VER2 patcher checks passed");
         }finally{
             try(java.util.stream.Stream<Path> paths=Files.walk(dir.toPath())){
                 paths.sorted(Comparator.reverseOrder()).forEach(p->{try{Files.deleteIfExists(p);}catch(IOException ignored){}});
