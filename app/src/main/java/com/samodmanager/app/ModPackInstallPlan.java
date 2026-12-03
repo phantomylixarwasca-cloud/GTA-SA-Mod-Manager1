@@ -132,8 +132,7 @@ final class ModPackInstallPlan {
     }
 
     private static boolean isImgResourceExtension(String name){
-        return name.endsWith(".dff")||name.endsWith(".txd")||name.endsWith(".ifp")||name.endsWith(".col")||
-            name.endsWith(".cut")||name.endsWith(".dat");
+        return name.endsWith(".dff")||name.endsWith(".txd")||name.endsWith(".ifp");
     }
     private static String uniqueInventoryContainer(String filename,Set<String> inventory){
         if(inventory==null||inventory.isEmpty())return "";
