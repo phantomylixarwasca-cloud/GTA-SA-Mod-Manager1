@@ -4,6 +4,7 @@ on:
     branches: [main, feature/direct-storage-0.3.8, feature/0.3.9-diagnostics-modloader, feature/modpack-modules-savegames-0.4.0, feature/savegame-discovery-0.4.1, feature/savegame-manager-0.4.2, feature/automatic-mod-installer-0.5.0, feature/img-resource-installer-0.6.0]
   workflow_dispatch:
 permissions:
+  actions: read
   contents: read
 jobs:
   build:
@@ -15,17 +16,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Restore stable debug signing key
-        uses: actions/cache@v4
+      - name: Restore the exact 0.5.0 signing key
+        uses: actions/download-artifact@v4
         with:
-          path: ~/.android/debug.keystore
-          key: sa-mod-manager-debug-keystore-v1
-      - name: Ensure stable debug signing key
-        run: |
-          mkdir -p "$HOME/.android"
-          if [ ! -f "$HOME/.android/debug.keystore" ]; then
-            keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000
-          fi
+          name: samod-debug-signing-key-v1
+          path: ~/.android
+          repository: ${{ github.repository }}
+          run-id: 47220805819
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify shared debug signing key
+        run: test -s "$HOME/.android/debug.keystore"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
