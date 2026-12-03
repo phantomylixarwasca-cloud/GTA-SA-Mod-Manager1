@@ -69,7 +69,7 @@ public class MainActivity extends Activity {
         sc.addView(root); setContentView(sc);
         add(root,text("SA / MOD TOOLS     •     0.5.0",13,ACCENT));
         add(root,title("SA Mod Manager",32));
-        add(root,text("Gestión directa de Android_unprotected, análisis OBB y reconocimiento de modelos DFF/TXD.",16,MUTED));
+        add(root,text("Análisis ZIP/RAR, selección de módulos e instalación reversible de recursos compatibles.",16,MUTED));
         LinearLayout game=panel(); add(game,title("GTA San Andreas clásico",20));
         status=text("",15,MUTED); add(game,status);
         add(game,button("Abrir GTA San Andreas",()->{
@@ -584,7 +584,7 @@ public class MainActivity extends Activity {
         String message="GTA SA Modpack · instalación preparada\n\n"+prepared.plan.summary()+
             "\n\nDestino CLEO file-swap:\n"+target+
             (exists?"\nLa carpeta de destino ya existe.":"\nLa carpeta no existe; se creará al instalar.")+
-            "\n\nREQUISITO: CLEO Android con soporte file-swap debe estar instalado y activo. Esta operación no instala la biblioteca CLEO."+
+            "\n\nREQUISITO: CLEO Android con soporte file-swap debe estar instalado y activo. Esta operación no instala la biblioteca CLEO. Los scripts se copian por extensión y ubicación; no se validan sus opcodes ni dependencias."+
             "\n\nSe hará copia de seguridad de cada archivo que vaya a reemplazarse. Cierra GTA San Andreas antes de continuar."+
             "\n\nNo se modificarán los OBB originales ni los IMG/TEXDB originales.";
         new AlertDialog.Builder(this).setTitle("Confirmar instalación automática").setMessage(message)
