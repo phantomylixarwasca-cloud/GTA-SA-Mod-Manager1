@@ -24,7 +24,7 @@ public class SaveGameProbeTest {
             check(report.contains("files/GTASAsf1.b"),"find GTA SA standard save filename");
             check(report.contains("Save Games/slot02.sav"),"find save extension in save folder");
             check(!report.contains("Photos/GTASAsf3.b"),"ignore files under Photos");
-            check(report.contains("solo se consultaron nombres y tamaños"),"metadata-only inspection");
+            check(report.contains("Solo se consultaron nombres y tamaños"),"metadata-only inspection");
             check(report.contains("No se creó, copió, reemplazó ni eliminó"),"read-only behavior");
 
             String missing=SaveGameProbe.inspect(root.resolve("missing"));
