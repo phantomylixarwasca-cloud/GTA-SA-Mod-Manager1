@@ -10,7 +10,7 @@ public class ModClassifierTest {
         check(ModClassifier.classify("texdb/gta3/gta3.dxt.dat",new byte[0]).category.equals("Caché texdb"),"mobile cache");
         check(ModClassifier.classify("data/handling.cfg",new byte[0]).destination.equals("data/handling.cfg"),"known config");
         check(ModClassifier.classify("x/../evil.dff",rw(16)).confidence.equals("BLOQUEADO"),"zip traversal");
-        check(ModClassifier.classify("x\..\evil.dff",rw(16)).confidence.equals("BLOQUEADO"),"backslash traversal");
+        check(ModClassifier.classify("x\\..\\evil.dff",rw(16)).confidence.equals("BLOQUEADO"),"backslash traversal");
         check(ModClassifier.classify("fake.dff",new byte[0]).confidence.equals("REVISAR"),"bad header");
         check(ModClassifier.classify("x/mod.so",new byte[0]).confidence.equals("REVISAR"),"native plugin");
         check(ModClassifier.classify("pack/textures/road.png",new byte[0]).confidence.equals("REVISAR"),"ambiguous texture");
