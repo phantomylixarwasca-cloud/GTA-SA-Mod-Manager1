@@ -60,7 +60,7 @@ public class MainActivity extends Activity {
             v.setPadding(dp(20)+bars.left,dp(28)+bars.top,dp(20)+bars.right,dp(28)+bars.bottom); return i;
         });
         sc.addView(root); setContentView(sc);
-        add(root,text("SA / MOD TOOLS     •     0.3.2",13,ACCENT));
+        add(root,text("SA / MOD TOOLS     •     0.3.3",13,ACCENT));
         add(root,title("SA Mod Manager",32));
         add(root,text("Organiza tus mods de San Andreas.",16,MUTED));
         LinearLayout game=panel(); add(game,title("GTA San Andreas clásico",20));
@@ -99,8 +99,8 @@ public class MainActivity extends Activity {
             try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,Uri.parse("package:"+getPackageName())));}
             catch(Exception e){toast("Ajuste no disponible: "+e.getClass().getSimpleName());}
         }));
-        add(p,button("Analizar contenido de los OBB (solo lectura)",()->access.scanObb()));
-        add(p,text("Inspecciona los paquetes main.8 y patch.8 sin extraerlos ni modificarlos.",13,MUTED));
+        add(p,button("Analizar OBB e IMG internos (solo lectura)",()->access.scanObb()));
+        add(p,text("Inspecciona los OBB y enumera el contenido de los IMG VER2 sin extraer ni modificar archivos.",13,MUTED));
         add(p,button("Diagnosticar rutas estándar y Android_unprotected",()->new Thread(()->{
             String s=StorageProbe.diagnose(android.os.Process.myUid()/100000,false,"Acceso directo de la APK");
             runOnUiThread(()->{if(!isDestroyed()&&!isFinishing())showAccessReport(s);});
