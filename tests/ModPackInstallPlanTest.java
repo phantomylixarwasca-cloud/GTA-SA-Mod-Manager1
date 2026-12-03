@@ -88,6 +88,48 @@ public class ModPackInstallPlanTest {
             "detected DFF TXD and IFP candidates are counted separately");
         check(resourcePlan.skippedSelected==0,"vehicle DFF without a base name is planned as a new IMG entry");
 
+        List<ModPackInstallPlan.ArchiveEntry> authorDirectedSkins=Arrays.asList(
+            e("GtasaMobile18+ModPack/Skins/Replace In Gta3.img/bfori.dff",300),
+            e("GtasaMobile18+ModPack/Skins/Import To Gta3.txt/bfori.txd",400),
+            e("GtasaMobile18+ModPack/Import To Gta_Int.txt/interior.dff",250)
+        );
+        Set<String> authorDirectedInventory=new HashSet<>(Arrays.asList(
+            "texdb/gta3.img|bfori.dff",
+            "texdb/gta3.img|bfori.txd",
+            "texdb/gta_int.img|interior.dff"
+        ));
+        ModPackInstallPlan.Result directed=ModPackInstallPlan.build(
+            authorDirectedSkins,Collections.singleton("main"),authorDirectedInventory);
+        check(directed.imgResourceFiles==3&&directed.knownReplacements==3,
+            "author folder instructions override generic Skins folder inference");
+        check(directed.imgContainerCount==2,"explicit GTA3 and GTA_INT hints produce two IMG targets");
+        check(find(directed,ModPackInstallPlan.IMG_RESOURCE_PREFIX+"texdb/gta3.img")!=null,
+            "Replace In Gta3.img and Import To Gta3.txt both map to gta3.img");
+        check(find(directed,ModPackInstallPlan.IMG_RESOURCE_PREFIX+"texdb/gta_int.img")!=null,
+            "Import To Gta_Int.txt maps to gta_int.img");
+
+        ModPackInstallPlan.Result directedWithoutInventory=ModPackInstallPlan.build(
+            authorDirectedSkins,Collections.singleton("main"),Collections.emptySet());
+        check(directedWithoutInventory.imgResourceFiles==3,
+            "explicit IMG folder names work even when the saved OBB inventory is empty");
+        check(find(directedWithoutInventory,ModPackInstallPlan.IMG_RESOURCE_PREFIX+"texdb/gta3.img")!=null,
+            "explicit GTA3 hint wins over generic Skins-to-player inference");
+        check(find(directedWithoutInventory,ModPackInstallPlan.IMG_RESOURCE_PREFIX+"texdb/gta_int.img")!=null,
+            "explicit GTA_INT hint works without inventory");
+
+        List<ModPackInstallPlan.ArchiveEntry> diagnosticEntries=Arrays.asList(
+            e("Pack/18+ Bills/bill01.png",10),
+            e("Pack/18+ Paintings/painting01.png",10),
+            e("Pack/data/mainV1.scm",100),
+            e("Pack/data/script/mainV1.scm",100),
+            e("Pack/data/scriptv1.img",100),
+            e("Pack/data/script/scriptv1.img",100)
+        );
+        ModPackInstallPlan.Result diagnostic=ModPackInstallPlan.build(
+            diagnosticEntries,Collections.singleton("main"));
+        check(diagnostic.textureSourceCandidates==2,"source PNG assets are counted separately from installable files");
+        check(diagnostic.missionScriptFiles==4,"SCM and mission IMG replacements are identified but not installed");
+
         Set<String> ambiguousInventory=new HashSet<>(Arrays.asList(
             "texdb/gta3.img|same.dff","texdb/gta_int.img|same.dff"
         ));
