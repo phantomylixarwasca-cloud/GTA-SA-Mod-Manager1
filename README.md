@@ -135,3 +135,12 @@ Supported resource types in this release:
 - `.ifp` animation replacements with a recognized `ANPK` or `ANP3` header.
 
 The base container must be uniquely identified by the OBB inventory. This release replaces existing entries only; it does not add new names to an IMG, install standalone new vehicles, infer an ambiguous container, or modify IMG files in place. Source `.png`, `.dds`, `.tga` and other loose images still require conversion to a supported Android texture format and are not installed. The user must run the OBB/IMG inventory scan before importing/using this feature. The generated full IMG overrides can be large; ensure sufficient free storage before confirming installation.
+
+
+## 0.7.0 — Add new IMG resources
+
+Version 0.7.0 extends the 0.6.0 replacement-only IMG builder. The installer can now add new .dff, .txd and .ifp entries to a rebuilt IMG VER2 directory, as well as replace existing entries. New entries are assigned only when the archive path explicitly identifies a supported IMG container or its folder structure provides a recognized destination hint: Cars/Vehicles and common world assets map to texdb/gta3.img; interior assets map to texdb/gta_int.img; player/CJ/skin assets map to texdb/player.img; animation folders map to anim/anim.img; cutscene animation folders map to anim/cuts.img.
+
+When a resource name already exists in one unique container from the OBB inventory, the installer replaces that entry. When it does not exist, the installer adds a new directory entry to the selected IMG. If a name occurs in multiple containers, or its folder provides no safe destination hint, the resource is excluded rather than guessed. IMG names are limited to 24 single-byte characters by the VER2 directory format. The OBB scanner also recognizes supported IMG paths nested under a prefix inside the OBB.
+
+The install preview now reports the number of DFF/TXD/IFP candidates detected, the number assigned, the saved IMG inventory size, replacements, planned additions and unresolved resources. This release still does not convert PNG/DDS/TGA images into Android TEXDB caches, edit IDE/handling configuration automatically, or guarantee that every modpack-specific dependency is present. Original OBB and IMG files remain read-only.
