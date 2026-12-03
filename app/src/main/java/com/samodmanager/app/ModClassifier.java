@@ -59,6 +59,27 @@ final class ModClassifier {
         return n.matches("^(evo|preview|screenshot|screen|render|cover|logo|thumb|thumbnail|banner|poster|photo|picture|pic|image|img)[-_ .]?\\d*\\.(png|jpg|jpeg|webp|gif|bmp)$");
     }
 
+    private static String textureBaseHint(String[] parts){
+        for(int i=0;i<parts.length-1;i++){
+            String component=parts[i].toLowerCase(Locale.ROOT).replaceAll("\\.(txt|ini|cfg)$","");
+            if(component.contains("gta_int")||component.contains("gta int"))return "texdb/gta_int.img";
+            if(component.contains("gta3")||component.contains("gta 3"))return "texdb/gta3.img";
+            if(component.contains("cutscene"))return "texdb/cutscene.img";
+            if(component.equals("player")||component.contains("player textures"))return "texdb/player.img";
+        }
+        return "";
+    }
+
+    private static boolean textureSourcePath(String[] parts){
+        for(int i=0;i<parts.length-1;i++){
+            String component=parts[i].toLowerCase(Locale.ROOT);
+            if(component.contains("texture")||component.contains("texdb")||
+                component.equals("txd")||component.startsWith("import to gta")||
+                component.startsWith("import_to_gta"))return true;
+        }
+        return false;
+    }
+
     static Result classify(String path,byte[] header){
         if(unsafe(path))return result("Bloqueado","Ninguno","BLOQUEADO","Ruta insegura");
         String p=normalize(path).toLowerCase(Locale.ROOT), n=leaf(p);
@@ -82,8 +103,19 @@ final class ModClassifier {
         }
         if(n.endsWith(".txd"))
             return result("Textura TXD","Importar a texdb / identificar base","REVISAR",rw(header,0x16)?"Diccionario RenderWare; comprobar plataforma":"Cabecera no reconocida");
-        if(n.endsWith(".png")||n.endsWith(".bmp")||n.endsWith(".jpg")||n.endsWith(".jpeg")||n.endsWith(".webp")||n.endsWith(".gif")||n.endsWith(".dds"))
-            return result("Imagen de textura","Identificar textura y base texdb","REVISAR","Imagen fuente; confirmar si es una textura que debe convertirse o una imagen de referencia");
+        if(n.endsWith(".png")||n.endsWith(".bmp")||n.endsWith(".jpg")||n.endsWith(".jpeg")||
+            n.endsWith(".webp")||n.endsWith(".gif")||n.endsWith(".dds")||n.endsWith(".tga")||
+            n.endsWith(".tif")||n.endsWith(".tiff")){
+            if(textureSourcePath(parts)){
+                String base=textureBaseHint(parts);
+                String destination=base.isEmpty()?"Conversión a TEXDB / identificar base":
+                    "Conversión a TEXDB · base sugerida: "+base;
+                return result("Textura fuente",destination,"REVISAR",
+                    "La ruta indica que es un recurso fuente de textura. No se instala como PNG directamente; requiere conversión e integración compatible con la caché Android.");
+            }
+            return result("Imagen de textura / referencia","Identificar textura y base texdb","REVISAR",
+                "Imagen no identificada como presentación; comprobar si es textura fuente o solo referencia");
+        }
         if(n.endsWith(".ifp")){
             boolean signature=starts(header,"ANPK")||starts(header,"ANP3");
             if(!signature)return result("Animación IFP","Sin confirmar","REVISAR","Cabecera IFP no reconocida");
