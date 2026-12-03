@@ -32,3 +32,5 @@ Uses the inspected Android OBB layout as the canonical target map for explicit Z
 
 
 Observed Android OBB inventory (device scan, 2026-12-03): `anim/anim.img` (133 IFP), `anim/cuts.img` (444 IFP/CUT/DAT), `texdb/cutscene.img` (317 DFF), `texdb/gta3.img` (13,557 entries), `texdb/gta_int.img` (1,967 entries), and `texdb/player.img` (152 DFF). These are observed containers, not permission to overwrite OBB contents. The installer remains preview-only pending a verified ModLoader destination and a reversible write strategy.
+
+The ZIP classifier maps only explicit known IMG container paths and leaves ambiguous IFP files in review instead of guessing a standalone destination.
