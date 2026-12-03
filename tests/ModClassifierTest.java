@@ -23,6 +23,13 @@ public class ModClassifierTest {
         check(ModClassifier.classify("fake.dff",new byte[0]).confidence.equals("REVISAR"),"bad header");
         check(ModClassifier.classify("x/mod.so",new byte[0]).confidence.equals("REVISAR"),"native plugin");
         check(ModClassifier.classify("pack/textures/road.png",new byte[0]).confidence.equals("REVISAR"),"ambiguous texture");
-        System.out.println("17 classifier cases passed");
+        check(ModClassifier.classify("Evo1.png",new byte[0]).confidence.equals("INFO"),"Evo1 preview image");
+        check(ModClassifier.classify("Evo2.png",new byte[0]).confidence.equals("INFO"),"Evo2 preview image");
+        check(ModClassifier.classify("screenshots/front_view.png",new byte[0]).confidence.equals("INFO"),"screenshot folder image");
+        check(ModClassifier.classify("docs/overview.jpg",new byte[0]).confidence.equals("INFO"),"documentation image");
+        check(ModClassifier.classify("sentinel.png",new byte[0]).confidence.equals("REVISAR"),"ambiguous root image stays review");
+        check(ModClassifier.classify("license.txt",new byte[0]).confidence.equals("INFO"),"license document");
+        check(ModClassifier.classify("changelog.md",new byte[0]).confidence.equals("INFO"),"changelog document");
+        System.out.println("24 classifier cases passed");
     }
 }
