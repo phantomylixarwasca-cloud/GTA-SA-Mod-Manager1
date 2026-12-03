@@ -19,3 +19,8 @@ Adds diagnostics for both standard Android/data and Android/obb and the user-con
 ## 0.3.2 — Read-only OBB inspector
 
 Adds a Shizuku UserService method that opens the user's GTA SA expansion OBBs as ZIP archives without extracting or modifying them. It reports entry counts and bounded matches for IMG, TXD, DFF, IFP, TEXDB and configuration resources. It samples only the first eight bytes of a small number of IMG entries, caps directory-entry enumeration at 100,000 and limits displayed matches to 100. Original OBBs are never modified.
+
+
+## 0.3.3 — Nested IMG v2 directory inspection
+
+The OBB inspector now parses the VER2 header and 32-byte directory records of IMG archives contained inside the OBB ZIP entries. It reports nested DFF, TXD, COL, IFP, IPL, IDE and other entry names, counts, and basic sector-range validation. It reads only the IMG header and directory table; it does not extract model or texture payloads and never modifies OBB files. Small TEXDB text metadata samples are displayed for format identification. Parser tests cover valid headers, streaming-size handling, out-of-range entries, invalid signatures and truncated tables.
