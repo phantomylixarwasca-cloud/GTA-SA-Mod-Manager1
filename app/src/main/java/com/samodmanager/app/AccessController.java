@@ -14,7 +14,7 @@ final class AccessController {
     private final Result output;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final Shizuku.UserServiceArgs args;
-    private boolean closed=false,bound=false,busy=false,write=false;
+    private boolean closed=false,bound=false,busy=false,write=false,scanObb=false;
     private int generation=0;
     private final Shizuku.OnRequestPermissionResultListener permission=(code,grant)->{
         if(code!=310||closed||!busy)return;
@@ -29,11 +29,12 @@ final class AccessController {
             if(closed||!busy)return;
             final int token=generation;
             final boolean doWrite=write;
+            final boolean doScanObb=scanObb;
             final int user=Process.myUid()/100000;
             final IGameAccess api=IGameAccess.Stub.asInterface(binder);
             new Thread(()->{
                 String result;
-                try{result=api.diagnose(user,doWrite);}
+                try{result=doScanObb?api.scanObb(user):api.diagnose(user,doWrite);}
                 catch(Exception e){result="Diagnóstico Shizuku fallido: "+e;}
                 final String msg=result;
                 handler.post(()->{if(!closed&&busy&&token==generation)finish(msg);});
@@ -44,7 +45,7 @@ final class AccessController {
     AccessController(Activity a,Result o){
         activity=a;output=o;
         args=new Shizuku.UserServiceArgs(new ComponentName(a,GameAccessService.class))
-            .daemon(false).processNameSuffix("game_access").tag("sa_game_access").version(4);
+            .daemon(false).processNameSuffix("game_access").tag("sa_game_access").version(5);
         Shizuku.addRequestPermissionResultListener(permission);
         Shizuku.addBinderDeadListener(dead);
     }
@@ -56,10 +57,12 @@ final class AccessController {
             return "Shizuku: autorizado · UID "+Shizuku.getUid();
         }catch(Exception e){return "Shizuku: "+e.getClass().getSimpleName();}
     }
-    void start(boolean doWrite){
+    void scanObb(){ startInternal(false,true); }
+    void start(boolean doWrite){ startInternal(doWrite,false); }
+    private void startInternal(boolean doWrite,boolean doScanObb){
         if(closed)return;
         if(busy){output.show("Ya hay un diagnóstico en curso.");return;}
-        busy=true;write=doWrite;generation++;
+        busy=true;write=doWrite;scanObb=doScanObb;generation++;
         try{
             if(!Shizuku.pingBinder()){finish("Inicia Shizuku y vuelve a intentarlo. Android "+Build.VERSION.RELEASE);return;}
             if(Shizuku.isPreV11()){finish("Actualiza Shizuku.");return;}
