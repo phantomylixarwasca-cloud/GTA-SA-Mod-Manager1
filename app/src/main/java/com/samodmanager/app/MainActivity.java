@@ -60,9 +60,9 @@ public class MainActivity extends Activity {
             v.setPadding(dp(20)+bars.left,dp(28)+bars.top,dp(20)+bars.right,dp(28)+bars.bottom); return i;
         });
         sc.addView(root); setContentView(sc);
-        add(root,text("SA / MOD TOOLS     •     0.3.3",13,ACCENT));
+        add(root,text("SA / MOD TOOLS     •     0.3.4",13,ACCENT));
         add(root,title("SA Mod Manager",32));
-        add(root,text("Organiza tus mods de San Andreas.",16,MUTED));
+        add(root,text("Reconoce los contenedores reales de GTA SA Android.",16,MUTED));
         LinearLayout game=panel(); add(game,title("GTA San Andreas clásico",20));
         status=text("",15,MUTED); add(game,status);
         add(game,button("Abrir GTA San Andreas",()->{
