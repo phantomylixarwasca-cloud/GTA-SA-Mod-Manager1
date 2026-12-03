@@ -2,7 +2,7 @@
 
 Independent Android utility for inspecting and managing user-supplied mods for the classic GTA San Andreas Android edition.
 
-The 0.3.x line adds recursive ZIP/RAR classification and read-only inspection of GTA SA OBB packages, preliminary file-header checks, proposed destinations, duplicate/conflict warnings and a local read-only installation plan. The 0.4.0 development branch adds structured modpack modules and separate save-game detection; it remains preview-only. No actual installation or original game index verification is implemented yet. ZIP analysis is limited to 512 MiB decompressed and 10,000 entries. It does not modify game files or bypass Android storage restrictions. No game assets or credentials are included.
+The 0.3.x line adds recursive ZIP/RAR classification and read-only inspection of GTA SA OBB packages, preliminary file-header checks, proposed destinations, duplicate/conflict warnings and a local installation plan. The 0.4.x line adds structured modpack modules, save-game management and copyable diagnostics. Version 0.5.0 adds a bounded, reversible installer for a limited CLEO-compatible subset: `.csa` / `.csi` scripts with paired `.fxt` files, plus selected complete Nude CJ `player.img` and TEXDB cache replacements through CLEO file-swap. It does not install CLEO itself. The destination is `/sdcard/cleo/sa/` and requires a compatible CLEO Android installation with file-swap support. AML's `mods/` directory is not treated as a generic file-mod folder: AML loads native `.so` plugins there. Loose DFF/TXD assets, source PNG textures, unknown resources and incomplete cache groups remain excluded. OBB files and original IMG/TEXDB containers are never modified. ZIP/RAR analysis and staging are bounded to 512 MiB decompressed and 10,000 entries. Installation backs up replaced files in app-private storage and supports guarded rollback; uninstalling the app removes those private backups. No game assets or credentials are included.
 
 The Android debug APK is built on standard public GitHub-hosted Linux runners; see Actions artifacts. Unofficial project; not affiliated with Rockstar Games.
 
@@ -104,3 +104,20 @@ The detected path is evidence for a later explicit import/export workflow; it is
 Uses the observed Android_unprotected/data/com.rockstargames.gtasa/files/ directory as the save location only after the read-only device scan identified it. The save manager lists standard GTASAsfN.b slots in that existing directory; it does not create an unverified game path. Users can export a selected save through Android's document picker, create local private backups, restore a selected local backup, or import a save file whose name matches GTASAsfN.b.
 
 Before replacing an existing slot, the manager creates a uniquely named private backup and verifies its byte count. Restore writes to a temporary file in the same existing files/ directory and moves it into place only after a bounded copy completes. Local backups are stored under the app's private files directory; uninstalling the app removes them, so export important saves to user-selected storage. Save transfers are limited to 16 MiB, empty files and unsafe names are rejected, and all restore operations require explicit confirmation. The app never edits OBB, IMG or TEXDB files. Close GTA SA before importing or restoring a save. Tests cover discovery, backup, export, overwrite protection, restore, path/name validation and size limits.
+
+
+## 0.5.0 — Reversible automatic installation (limited subset)
+
+Adds an explicit **Install compatible modules** action after the user selects modules in the plan. The installer reopens the persisted ZIP or single-volume RAR source, stages supported files in the app cache, validates sizes and paths, and only then asks for confirmation. ZIP and RAR use the same fixed destination mapping; archive paths are never used directly as filesystem destinations.
+
+Supported targets under the documented CLEO Android file-swap root `/sdcard/cleo/sa/`:
+
+- `Cleo Mods/*.csa` and `*.csi` scripts.
+- `*.fxt` files only when a same-basename `.csa` or `.csi` exists in the selected content.
+- In one selected Nude CJ BD or HD alternative: `player.img` maps to `texdb/player.img`; complete `player` / `playerhi` PVR, DXT or ETC cache groups map beneath `texdb/`. The IMG VER2 directory table is checked before writing, and each cache format requires its `.dat`, `.tmb` and `.toc` files.
+
+Everything else remains excluded from this first installer, including loose DFF/TXD models (they require IMG entry injection), source PNG/DDS textures (they require TEXDB conversion), unmatched FXT files, photos, documentation, save games, and unknown resources. No OBB, IMG or TEXDB original is edited. AML's `mods/` folder is reserved for native `.so` plugins and is not used as a destination for loose game assets.
+
+The installer writes only to the CLEO file-swap directory and does not install or verify the CLEO library. The folder may be created if absent; creating it does not prove CLEO is installed or active. Before replacing a target, the app copies the previous file into a unique private backup directory. Writes use temporary files and replace only after size verification. If a transaction fails, already-applied files are rolled back. The app records SHA-256 hashes and the backup manifest; manual changes made after installation are preserved during rollback rather than overwritten. Backups are private to the app and are removed if the app is uninstalled.
+
+This is an initial on-device test path, not a promise that every modpack file is installable. Actual activation depends on the installed CLEO version, the game's file-swap compatibility, and the selected module.
