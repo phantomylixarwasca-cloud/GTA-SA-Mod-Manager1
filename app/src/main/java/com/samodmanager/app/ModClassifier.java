@@ -21,7 +21,7 @@ final class ModClassifier {
     static String normalize(String p){return p.replace('\\','/');}
     static boolean unsafe(String p){
         p=normalize(p);
-        return p.startsWith("/")||p.matches("^[A-Za-z]:.*")||p.indexOf('\\0')>=0||Arrays.asList(p.split("/")).contains("..");
+        return p.startsWith("/")||p.matches("^[A-Za-z]:.*")||p.indexOf('\0')>=0||Arrays.asList(p.split("/")).contains("..");
     }
     static String leaf(String p){return p.substring(p.lastIndexOf('/')+1);}
     static boolean has(String[] parts,String value){for(int i=0;i<parts.length-1;i++)if(parts[i].equals(value))return true;return false;}
