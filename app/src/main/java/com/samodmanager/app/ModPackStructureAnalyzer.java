@@ -79,6 +79,23 @@ final class ModPackStructureAnalyzer {
         return new Result(result,photos,info,saveCount,core,optionalCount);
     }
 
+    static String moduleIdForPath(String rawPath,Collection<String> archivePaths){
+        if(rawPath==null)return "";
+        String path=ModClassifier.normalize(rawPath).trim();
+        if(path.isEmpty()||ModClassifier.unsafe(path))return "";
+        List<String> all=new ArrayList<>();
+        if(archivePaths!=null)for(String value:archivePaths)if(value!=null)all.add(value);
+        String wrapper=commonModpackWrapper(all);
+        path=stripWrapper(path,wrapper);
+        if(ModClassifier.isPhotoFolderPath(path))return "";
+        String confidence=ModClassifier.classify(path,new byte[0]).confidence;
+        if("SKIP".equals(confidence)||"INFO".equals(confidence))return "";
+        if("SAVE".equals(confidence))return "save-games";
+        LinkedHashMap<String,Module> optional=new LinkedHashMap<>();
+        Module module=optionalModule(path,optional);
+        return module==null?"main":module.id;
+    }
+
     private static Module optionalModule(String path,Map<String,Module> optional){
         String[] parts=path.split("/");
         for(int i=0;i<parts.length-1;i++){
