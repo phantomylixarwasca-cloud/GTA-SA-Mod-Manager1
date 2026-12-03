@@ -67,8 +67,8 @@ final class ModClassifier {
             boolean signature=starts(header,"ANPK")||starts(header,"ANP3");
             if(!signature)return result("Animación IFP","Sin confirmar","REVISAR","Cabecera IFP no reconocida");
             if(!img.isEmpty())return result("Animación IFP",img+" / "+n,"PROBABLE","Contenedor Android identificado; comprobar que la entrada base exista");
-            if(n.equals("ped.ifp")||has(parts,"anim"))return result("Animación IFP","anim/"+n,"PROBABLE","Comprobar archivo original");
-            return result("Animación IFP","Comparar con anim/anim.img, anim/cuts.img y anim/ped.ifp","REVISAR","El archivo IFP necesita comprobarse contra el inventario Android");
+            if(n.equals("ped.ifp"))return result("Animación IFP","anim/ped.ifp","PROBABLE","Archivo independiente identificado en el OBB Android; comprobar que el mod sea compatible");
+            return result("Animación IFP","Comparar con anim/anim.img, anim/cuts.img y anim/ped.ifp","REVISAR","La carpeta anim por sí sola no identifica el contenedor; comprobar el inventario Android");
         }
         if(n.endsWith(".col"))return result("Colisión",img.isEmpty()?"Comparar con inventario de IMG Android":img+" / "+n,"REVISAR","Validar entrada y formato antes de instalar");
         if(n.endsWith(".img"))return result("Contenedor IMG","Identificar contenedor original","REVISAR",starts(header,"VER2")?"IMG VER2; revisar reemplazo completo":"Cabecera no reconocida");
