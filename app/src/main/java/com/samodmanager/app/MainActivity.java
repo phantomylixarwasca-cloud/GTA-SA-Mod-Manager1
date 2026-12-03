@@ -376,7 +376,7 @@ public class MainActivity extends Activity {
                 StringBuilder summary=new StringBuilder(files+" archivos · "+informational+" informativos (no se instalan)");
                 for(Map.Entry<String,Integer> x:count.entrySet())
                     summary.append("\n").append(x.getKey()).append(": ").append(x.getValue());
-                String flags=probable+" probables · "+review+" por revisar · "+blocked+" bloqueados";
+                String flags=probable+" probables · "+review+" por revisar · "+blocked+" bloqueados · "+informational+" informativos omitidos";
                 if(conflicts>0)flags+=" · "+conflicts+" posibles conflictos";
                 if(actionables>150)preview.append("… Vista limitada a 150 archivos instalables/revisables; los conteos incluyen todos.");
                 JSONObject m=new JSONObject();
