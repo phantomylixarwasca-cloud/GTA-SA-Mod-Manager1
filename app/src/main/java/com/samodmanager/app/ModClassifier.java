@@ -96,7 +96,7 @@ final class ModClassifier {
     private static boolean textureSourcePath(String[] parts){
         for(int i=0;i<parts.length-1;i++){
             String component=parts[i].toLowerCase(Locale.ROOT);
-            String compactComponent=compact(component);
+            String compactComponent=component.replaceAll("[^a-z0-9]","");
             if(component.contains("texture")||component.contains("texdb")||
                 component.equals("txd")||component.startsWith("import to gta")||
                 component.startsWith("import_to_gta")||
