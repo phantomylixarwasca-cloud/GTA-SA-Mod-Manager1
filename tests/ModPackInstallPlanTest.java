@@ -89,6 +89,6 @@ public class ModPackInstallPlanTest {
         check(ambiguous.imgResourceFiles==0&&ambiguous.skippedSelected==1,
             "duplicate names in multiple IMG containers are not guessed");
 
-        System.out.println("19 modpack install-plan checks passed");
+        System.out.println("20 modpack install-plan checks passed");
     }
 }
