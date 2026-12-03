@@ -76,6 +76,10 @@ public class ImgV2PatcherTest {
             check(Arrays.equals(readEntryPrefix(output,"texture.txd"),Arrays.copyOf(rw(0x16),4)),"TXD replacement is present");
             check(Arrays.equals(readEntryPrefix(output,"ped.ifp"),Arrays.copyOf(ifp("ANP3"),4)),"IFP replacement is present");
             check(output.length()>=base.length(),"rebuilt IMG has complete sector payloads");
+            Set<String> names;
+            try(InputStream in=new FileInputStream(output)){names=ImgV2Inspector.readResourceNames(in,output.length());}
+            check(names.contains("model.dff")&&names.contains("texture.txd")&&names.contains("ped.ifp"),
+                "rebuilt IMG directory still exposes all original resource names");
 
             boolean missing=false;
             try{ImgV2Patcher.patchFile(base,Collections.singletonList(
