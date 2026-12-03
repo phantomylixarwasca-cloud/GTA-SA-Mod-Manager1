@@ -77,7 +77,7 @@ final class ImgV2Patcher {
             throw new IOException("IMG base ausente o fuera del límite de 2 GiB.");
         if(replacements==null||replacements.isEmpty())throw new IOException("No hay recursos para insertar en IMG.");
         if(output==null)throw new IOException("No hay destino temporal para IMG.");
-        Map<String,File> replacementMap=new LinkedHashMap<>();
+        Map<String,Replacement> replacementMap=new LinkedHashMap<>();
         for(Replacement replacement:replacements){
             if(replacement==null||replacement.file==null||!replacement.file.isFile()||replacement.file.length()<=0)
                 throw new IOException("Recurso de reemplazo vacío o no disponible.");
@@ -85,8 +85,8 @@ final class ImgV2Patcher {
             if(name.isEmpty()||name.getBytes(StandardCharsets.ISO_8859_1).length>24)
                 throw new IOException("Nombre de recurso IMG inválido o mayor de 24 bytes: "+replacement.name);
             String key=name.toLowerCase(Locale.ROOT);
-            if(replacementMap.put(key,replacement.file)!=null)
-                throw new IOException("El paquete contiene más de un reemplazo para "+name);
+            if(replacementMap.put(key,new Replacement(name,replacement.file))!=null)
+                throw new IOException("El paquete contiene más de un recurso para "+name);
             validateResource(name,replacement.file);
         }
 
@@ -118,7 +118,8 @@ final class ImgV2Patcher {
                 if(sectors<=0||entry.oldOffsetBytes<minimumDataOffset||entry.oldOffsetBytes>base.length()||
                     entry.oldDataBytes>base.length()-entry.oldOffsetBytes)
                     throw new IOException("Rango inválido en IMG original para "+entry.name);
-                entry.replacement=replacementMap.remove(key);
+                Replacement replacement=replacementMap.remove(key);
+                entry.replacement=replacement==null?null:replacement.file;
                 entries.add(entry);
             }
             List<Entry> byOffset=new ArrayList<>(entries);
@@ -129,8 +130,21 @@ final class ImgV2Patcher {
                     throw new IOException("Las entradas IMG originales se solapan cerca de "+entry.name);
                 previousEnd=entry.oldOffsetBytes+entry.oldDataBytes;
             }
-            if(!replacementMap.isEmpty())
-                throw new IOException("No se encontraron dentro del IMG original: "+replacementMap.keySet());
+            if(!replacementMap.isEmpty()){
+                if(entries.size()+replacementMap.size()>MAX_ENTRIES)
+                    throw new IOException("El IMG superaría el máximo de "+MAX_ENTRIES+" entradas.");
+                for(Replacement addition:replacementMap.values()){
+                    byte[] encoded=addition.name.getBytes(StandardCharsets.ISO_8859_1);
+                    if(encoded.length>24||!new String(encoded,StandardCharsets.ISO_8859_1).equals(addition.name))
+                        throw new IOException("Nombre nuevo incompatible con IMG VER2 (máximo 24 bytes ASCII): "+addition.name);
+                    Entry entry=new Entry();
+                    entry.name=addition.name;
+                    entry.nameBytes=encoded;
+                    entry.replacement=addition.file;
+                    entries.add(entry);
+                }
+                replacementMap.clear();
+            }
             long tableSize=8L+(long)entries.size()*32L;
             long nextSector=(tableSize+SECTOR-1)/SECTOR;
             for(Entry entry:entries){
