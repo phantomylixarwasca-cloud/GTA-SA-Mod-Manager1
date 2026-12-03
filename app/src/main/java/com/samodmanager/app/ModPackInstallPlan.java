@@ -25,9 +25,10 @@ final class ModPackInstallPlan {
         final int scriptFiles,fileSwapFiles,imgResourceFiles,imgContainerCount,dffFiles,txdFiles,ifpFiles;
         final int inventoryEntries,knownReplacements,plannedNewEntries,unmappedImgResources;
         final int dffCandidates,txdCandidates,ifpCandidates;
+        final List<String> unmappedSamples;
         Result(List<InstallItem> files,int skipped,long bytes,int scripts,int swaps,int imgResources,int imgContainers,
                 int dffs,int txds,int ifps,int inventoryCount,int replacements,int additions,int unmapped,
-                int dffFound,int txdFound,int ifpFound){
+                int dffFound,int txdFound,int ifpFound,List<String> samples){
             this.files=Collections.unmodifiableList(new ArrayList<>(files));
             skippedSelected=skipped;totalBytes=bytes;scriptFiles=scripts;fileSwapFiles=swaps;
             imgResourceFiles=imgResources;imgContainerCount=imgContainers;
@@ -35,6 +36,7 @@ final class ModPackInstallPlan {
             inventoryEntries=inventoryCount;knownReplacements=replacements;
             plannedNewEntries=additions;unmappedImgResources=unmapped;
             dffCandidates=dffFound;txdCandidates=txdFound;ifpCandidates=ifpFound;
+            unmappedSamples=Collections.unmodifiableList(new ArrayList<>(samples));
         }
         String summary(){
             return "Recursos seleccionados: "+files.size()+
@@ -47,6 +49,7 @@ final class ModPackInstallPlan {
                 "\nCoincidencias para reemplazar: "+knownReplacements+
                 "\nRecursos nuevos/no inventariados para añadir: "+plannedNewEntries+
                 "\nRecursos gráficos sin destino seguro: "+unmappedImgResources+
+                (unmappedSamples.isEmpty()?"":"\nEjemplos sin destino: "+String.join(" · ",unmappedSamples))+
                 "\nContenedores IMG que se reconstruirán: "+imgContainerCount+
                 "\nSustituciones directas TEXDB: "+fileSwapFiles+
                 "\nOtros archivos seleccionados omitidos: "+skippedSelected+
@@ -80,6 +83,7 @@ final class ModPackInstallPlan {
         Set<String> targets=new HashSet<>(),sourcePaths=new HashSet<>(),imgContainers=new HashSet<>();
         int skipped=0,scripts=0,swaps=0,imgResources=0,dffs=0,txds=0,ifps=0;
         int replacements=0,additions=0,unmapped=0,dffFound=0,txdFound=0,ifpFound=0;
+        List<String> unmappedSamples=new ArrayList<>();
         long total=0;
         for(ArchiveEntry entry:archiveEntries){
             if(entry==null||entry.path==null)continue;
@@ -95,7 +99,10 @@ final class ModPackInstallPlan {
             String target=targetFor(normalized,module,scriptBases,inventory);
             if(target==null){
                 skipped++;
-                if(isImgResourceExtension(ModClassifier.leaf(normalized).toLowerCase(Locale.ROOT)))unmapped++;
+                if(isImgResourceExtension(ModClassifier.leaf(normalized).toLowerCase(Locale.ROOT))){
+                    unmapped++;
+                    if(unmappedSamples.size()<8)unmappedSamples.add(normalized);
+                }
                 continue;
             }
             if(entry.size<=0)throw new IOException("Archivo vacío o tamaño desconocido: "+original);
@@ -124,7 +131,7 @@ final class ModPackInstallPlan {
         }
         validateTextureGroups(result);
         return new Result(result,skipped,total,scripts,swaps,imgResources,imgContainers.size(),
-            dffs,txds,ifps,inventory.size(),replacements,additions,unmapped,dffFound,txdFound,ifpFound);
+            dffs,txds,ifps,inventory.size(),replacements,additions,unmapped,dffFound,txdFound,ifpFound,unmappedSamples);
     }
 
     private static String targetFor(String path,String module,Set<String> scriptBases,Set<String> inventory){
@@ -171,9 +178,13 @@ final class ModPackInstallPlan {
             if(found.isEmpty()||found.contains(explicit))return explicit;
             return "";
         }
-        if(found.size()==1)return found.iterator().next();
-        if(found.size()>1)return "";
-        return inferImgContainer(path,filename);
+        String inferred=inferImgContainer(path,filename);
+        if(found.size()==1){
+            String existing=found.iterator().next();
+            return inferred.isEmpty()||inferred.equals(existing)?existing:"";
+        }
+        if(found.size()>1)return !inferred.isEmpty()&&found.contains(inferred)?inferred:"";
+        return inferred;
     }
 
     private static Set<String> matchingInventoryContainers(String filename,Set<String> inventory){
