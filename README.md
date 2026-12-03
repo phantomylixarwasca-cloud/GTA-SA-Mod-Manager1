@@ -2,7 +2,7 @@
 
 Independent Android utility for inspecting and managing user-supplied mods for the classic GTA San Andreas Android edition.
 
-Version 0.3.2 includes recursive mixed ZIP classification and read-only inspection of GTA SA OBB packages, preliminary file-header checks, proposed destinations, duplicate/conflict warnings and a local read-only installation plan. No actual installation or original game index verification is implemented yet. ZIP analysis is limited to 512 MiB decompressed and 10,000 entries. It does not modify game files or bypass Android storage restrictions. No game assets or credentials are included.
+The 0.3.x line adds recursive ZIP/RAR classification and read-only inspection of GTA SA OBB packages, preliminary file-header checks, proposed destinations, duplicate/conflict warnings and a local read-only installation plan. The 0.4.0 development branch adds structured modpack modules and separate save-game detection; it remains preview-only. No actual installation or original game index verification is implemented yet. ZIP analysis is limited to 512 MiB decompressed and 10,000 entries. It does not modify game files or bypass Android storage restrictions. No game assets or credentials are included.
 
 The Android debug APK is built on standard public GitHub-hosted Linux runners; see Actions artifacts. Unofficial project; not affiliated with Rockstar Games.
 
@@ -81,3 +81,12 @@ The ZIP/RAR catalog displays the generic label `GTA SA Modpack` rather than the 
 The package classifier distinguishes source texture images stored under texture/import folders from showcase images and documentation. For folder hints such as `import to gta_int.txt`, it suggests the corresponding Android TEXDB base as a review hint only. PNG/DDS/TGA/TIFF source images are not copied directly into the game cache and still require conversion/compatibility validation.
 
 Adds a read-only ModLoader probe for `configs/ModLoaderCore.ini` and likely loader/mod directories under the game data tree. It copies the configuration contents into the diagnostic, bounded to 128 KiB and 200 lines, and reports directory candidates as unverified. It does not assume that a folder is an active ModLoader target. No installation, backup, replacement, uninstallation, or OBB/IMG/TEXDB modification is enabled until the actual configuration and supported target are confirmed.
+
+
+## 0.4.0 — Modpack modules and separate save-game detection
+
+Adds a structure pass over ZIP and RAR entry paths. A common GTA SA Modpack wrapper folder is normalized before grouping. Files under a Photos or Photo directory are excluded entirely from actionable counts and module previews, regardless of extension. Other documentation and recognized showcase assets remain informational.
+
+Files inside Optional/ are grouped by their immediate optional folder. The Nude CJ/CJ BD and Nude CJ/CJ HD folders are exposed as mutually exclusive alternatives and are not selected by default. Remaining reviewable resources form the main-content module, selected by default. The module selector saves a local plan and supports copying the selected plan; it does not install or copy archive files.
+
+Recognized save-game files (including GTASAsfN.b and save extensions inside known save/partida folders) are separated into a dedicated Save Games module. They are not mixed with mod files or selected for mod installation. The archive URI read permission is retained for later, explicit import work. No save-game destination is assumed, and no backup, replacement, restore, export, or game-file write is enabled in this release.
