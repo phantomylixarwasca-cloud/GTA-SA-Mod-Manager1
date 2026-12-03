@@ -22,16 +22,20 @@ final class ModPackInstallPlan {
         final List<InstallItem> files;
         final int skippedSelected;
         final long totalBytes;
-        final int scriptFiles,fileSwapFiles,imgResourceFiles,imgContainerCount;
-        Result(List<InstallItem> files,int skipped,long bytes,int scripts,int swaps,int imgResources,int imgContainers){
+        final int scriptFiles,fileSwapFiles,imgResourceFiles,imgContainerCount,dffFiles,txdFiles,ifpFiles;
+        Result(List<InstallItem> files,int skipped,long bytes,int scripts,int swaps,int imgResources,int imgContainers,
+                int dffs,int txds,int ifps){
             this.files=Collections.unmodifiableList(new ArrayList<>(files));
             skippedSelected=skipped;totalBytes=bytes;scriptFiles=scripts;fileSwapFiles=swaps;
             imgResourceFiles=imgResources;imgContainerCount=imgContainers;
+            dffFiles=dffs;txdFiles=txds;ifpFiles=ifps;
         }
         String summary(){
             return "Recursos seleccionados: "+files.size()+
                 "\nScripts CLEO: "+scriptFiles+
-                "\nRecursos DFF/TXD/IFP dentro de IMG: "+imgResourceFiles+
+                "\nModelos DFF: "+dffFiles+
+                "\nTexturas TXD: "+txdFiles+
+                "\nAnimaciones IFP: "+ifpFiles+
                 "\nContenedores IMG que se reconstruirán: "+imgContainerCount+
                 "\nSustituciones directas TEXDB: "+fileSwapFiles+
                 "\nOtros archivos seleccionados omitidos: "+skippedSelected+
@@ -63,7 +67,7 @@ final class ModPackInstallPlan {
 
         List<InstallItem> result=new ArrayList<>();
         Set<String> targets=new HashSet<>(),sourcePaths=new HashSet<>(),imgContainers=new HashSet<>();
-        int skipped=0,scripts=0,swaps=0,imgResources=0;
+        int skipped=0,scripts=0,swaps=0,imgResources=0,dffs=0,txds=0,ifps=0;
         long total=0;
         for(ArchiveEntry entry:archiveEntries){
             if(entry==null||entry.path==null)continue;
@@ -82,7 +86,13 @@ final class ModPackInstallPlan {
             if(!targets.add(targetKey))throw new IOException("Dos archivos intentan ocupar el mismo destino/recurso: "+targetKey);
             if(!sourcePaths.add(sourceKey))throw new IOException("El archivo está duplicado dentro del paquete: "+original);
             String kind;
-            if(imgResource){kind="IMG_RESOURCE";imgResources++;imgContainers.add(target.substring(IMG_RESOURCE_PREFIX.length()));}
+            if(imgResource){
+                kind="IMG_RESOURCE";imgResources++;imgContainers.add(target.substring(IMG_RESOURCE_PREFIX.length()));
+                String lowerLeaf=ModClassifier.leaf(normalized).toLowerCase(Locale.ROOT);
+                if(lowerLeaf.endsWith(".dff"))dffs++;
+                else if(lowerLeaf.endsWith(".txd"))txds++;
+                else if(lowerLeaf.endsWith(".ifp"))ifps++;
+            }
             else if(target.startsWith("texdb/")){kind="FILE_SWAP";swaps++;}
             else{kind="CLEO_SCRIPT";scripts++;}
             total+=entry.size;
@@ -90,7 +100,7 @@ final class ModPackInstallPlan {
             result.add(new InstallItem(original,target,module,kind,entry.size));
         }
         validateTextureGroups(result);
-        return new Result(result,skipped,total,scripts,swaps,imgResources,imgContainers.size());
+        return new Result(result,skipped,total,scripts,swaps,imgResources,imgContainers.size(),dffs,txds,ifps);
     }
 
     private static String targetFor(String path,String module,Set<String> scriptBases,Set<String> inventory){
