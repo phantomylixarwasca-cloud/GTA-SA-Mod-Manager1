@@ -192,11 +192,107 @@ public class MainActivity extends Activity {
         clipboard.setPrimaryClip(android.content.ClipData.newPlainText(label,value));
         toast("Informe copiado. Ya puedes pegarlo en el chat.");
     }
+    private JSONArray modulesToJson(ModPackStructureAnalyzer.Result structure)throws JSONException{
+        JSONArray modules=new JSONArray();
+        for(ModPackStructureAnalyzer.Module module:structure.modules){
+            JSONObject item=new JSONObject();
+            item.put("id",module.id);item.put("name",module.name);item.put("type",module.type);
+            item.put("optional",module.optional);item.put("selected",module.defaultSelected);
+            item.put("defaultSelected",module.defaultSelected);item.put("conflictGroup",module.conflictGroup);
+            item.put("fileCount",module.fileCount);
+            JSONArray samples=new JSONArray();for(String sample:module.samples)samples.put(sample);
+            item.put("samples",samples);modules.put(item);
+        }
+        return modules;
+    }
+    private String selectedPlanText(JSONObject mod,JSONArray modules,Map<String,CheckBox> controls){
+        StringBuilder out=new StringBuilder("GTA SA Modpack\nPLAN DE MÓDULOS · SOLO VISTA PREVIA\n\n");
+        for(int i=0;i<modules.length();i++){
+            JSONObject item=modules.optJSONObject(i);if(item==null)continue;
+            String id=item.optString("id","");String type=item.optString("type","");
+            int count=item.optInt("fileCount",0);
+            if("SAVE_GAMES".equals(type)){
+                out.append("• Partidas guardadas: ").append(count)
+                    .append(" archivos · módulo independiente; no se instala con los mods\n");
+            }else{
+                CheckBox check=controls.get(id);
+                boolean selected=check!=null?check.isChecked():item.optBoolean("selected",item.optBoolean("defaultSelected",false));
+                out.append(selected?"[x] ":"[ ] ").append(item.optString("name","Módulo"))
+                    .append(" · ").append(count).append(" archivos");
+                String group=item.optString("conflictGroup","");
+                if(!group.isEmpty())out.append(" · alternativa ").append(group);
+                out.append("\n");
+            }
+        }
+        int photos=mod.optInt("photosIgnored",0);
+        if(photos>0)out.append("\nPhotos: ").append(photos).append(" archivos excluidos automáticamente.\n");
+        out.append("\nSelección guardada solo como plan. No se ha instalado, copiado ni modificado ningún archivo del juego.");
+        return out.toString();
+    }
     private void showPlanDialog(JSONObject mod){
-        String report="GTA SA Modpack\n\n"+mod.optString("preview","Sin informe disponible.");
-        new AlertDialog.Builder(this).setTitle("GTA SA Modpack").setMessage(mod.optString("preview","Sin informe disponible."))
-            .setNeutralButton("Copiar informe completo",(d,w)->copyToClipboard("GTA SA Modpack",report))
-            .setPositiveButton("Cerrar",null).show();
+        JSONArray modules=mod.optJSONArray("modules");
+        if(modules==null||modules.length()==0){
+            String report="GTA SA Modpack\n\n"+mod.optString("preview","Sin informe disponible.");
+            new AlertDialog.Builder(this).setTitle("GTA SA Modpack").setMessage(mod.optString("preview","Sin informe disponible."))
+                .setNeutralButton("Copiar informe completo",(d,w)->copyToClipboard("GTA SA Modpack",report))
+                .setPositiveButton("Cerrar",null).show();
+            return;
+        }
+        LinearLayout content=new LinearLayout(this);content.setOrientation(1);content.setPadding(dp(12),dp(8),dp(12),dp(8));
+        add(content,text("Selecciona los módulos opcionales que quieras incluir en tu plan. Esto todavía no instala ni copia archivos.",14,MUTED));
+        Map<String,CheckBox> controls=new LinkedHashMap<>();
+        Map<String,String> groups=new LinkedHashMap<>();
+        for(int i=0;i<modules.length();i++){
+            JSONObject item=modules.optJSONObject(i);if(item==null)continue;
+            String id=item.optString("id","");String type=item.optString("type","");
+            String group=item.optString("conflictGroup","");int count=item.optInt("fileCount",0);
+            LinearLayout card=panel();
+            CheckBox check=new CheckBox(this);
+            check.setTextColor(Color.WHITE);check.setTextSize(16);
+            check.setText(item.optString("name","Módulo")+" · "+count+" archivos");
+            check.setChecked(item.optBoolean("selected",item.optBoolean("defaultSelected",false)));
+            if("SAVE_GAMES".equals(type)){
+                check.setChecked(false);check.setEnabled(false);
+                check.setText("Partidas guardadas · "+count+" archivos (gestión independiente)");
+            }
+            controls.put(id,check);groups.put(id,group);add(card,check);
+            String detail="MAIN".equals(type)?"Contenido principal del modpack.":
+                "SAVE_GAMES".equals(type)?"No se mezcla con los mods. La importación y restauración se harán desde el gestor de partidas, con copia de seguridad y confirmación.":
+                "Carpeta opcional. Está desactivada hasta que la selecciones.";
+            if(!group.isEmpty())detail+=" BD y HD son alternativas: solo se puede seleccionar una.";
+            add(card,text(detail,13,MUTED));
+            JSONArray samples=item.optJSONArray("samples");
+            if(samples!=null)for(int j=0;j<samples.length()&&j<3;j++)add(card,text("• "+samples.optString(j),12,MUTED));
+            add(content,card);
+            if(!group.isEmpty()&&check.isChecked()){
+                for(Map.Entry<String,String> other:groups.entrySet()){
+                    if(!other.getKey().equals(id)&&group.equals(other.getValue())){
+                        CheckBox previous=controls.get(other.getKey());if(previous!=null)previous.setChecked(false);
+                    }
+                }
+            }
+            if(!group.isEmpty())check.setOnCheckedChangeListener((buttonView,isChecked)->{
+                if(!isChecked)return;
+                for(Map.Entry<String,String> other:groups.entrySet()){
+                    if(!other.getKey().equals(id)&&group.equals(other.getValue())){
+                        CheckBox previous=controls.get(other.getKey());if(previous!=null)previous.setChecked(false);
+                    }
+                }
+            });
+        }
+        ScrollView scroll=new ScrollView(this);scroll.addView(content);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Plan de instalación · GTA SA Modpack")
+            .setView(scroll).setNegativeButton("Cerrar",null)
+            .setNeutralButton("Copiar plan",(d,w)->copyToClipboard("Plan GTA SA Modpack",selectedPlanText(mod,modules,controls)))
+            .setPositiveButton("Guardar selección",(d,w)->{
+                for(int i=0;i<modules.length();i++){
+                    JSONObject item=modules.optJSONObject(i);if(item==null||"SAVE_GAMES".equals(item.optString("type","")))continue;
+                    CheckBox check=controls.get(item.optString("id",""));
+                    try{if(check!=null)item.put("selected",check.isChecked());}catch(JSONException ignored){}
+                }
+                save();refresh();toast("Selección guardada. No se instalaron archivos.");
+            }).create();
+        dialog.show();
     }
     private void showAccessReport(String s){
         if(isDestroyed()||isFinishing())return;
@@ -263,10 +359,16 @@ public class MainActivity extends Activity {
         super.onActivityResult(request,result,data);
         if(request!=PICK||result!=RESULT_OK||data==null||data.getData()==null)return;
         Uri u=data.getData();
+        try{
+            int grantFlags=data.getFlags()&(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            if((grantFlags&Intent.FLAG_GRANT_READ_URI_PERMISSION)!=0)
+                getContentResolver().takePersistableUriPermission(u,grantFlags);
+        }catch(Exception ignored){}
         importButton.setEnabled(false); importButton.setText("Analizando ZIP / RAR...");
         new Thread(()->{
             try {
                 JSONObject m=inspect(u);
+                m.put("sourceUri",u.toString());
                 runOnUiThread(()->{
                     if(isFinishing()||isDestroyed())return;
                     if(mods.length()>=100){toast("Catálogo lleno (100 archivos).");}
@@ -295,6 +397,7 @@ public class MainActivity extends Activity {
         int entries=0, files=0, review=0, blocked=0, probable=0, conflicts=0, informational=0, actionables=0;
         long bytes=0; StringBuilder preview=new StringBuilder(), infoList=new StringBuilder();
         List<ModPackageAnalyzer.Asset> rwAssets=new ArrayList<>();
+        List<String> archivePaths=new ArrayList<>();
         try(InputStream raw=getContentResolver().openInputStream(u)){
             if(raw==null)throw new IOException("archivo no accesible");
             try(ZipInputStream zip=new ZipInputStream(new BufferedInputStream(raw))){
@@ -313,11 +416,14 @@ public class MainActivity extends Activity {
                     zip.closeEntry();
                     if(e.isDirectory()){if(ModClassifier.unsafe(n))blocked++;continue;}
                     files++;
+                    archivePaths.add(n);
                     byte[] header=prefix.toByteArray();
                     if(n.toLowerCase(Locale.ROOT).endsWith(".dff")||n.toLowerCase(Locale.ROOT).endsWith(".txd"))
                         rwAssets.add(new ModPackageAnalyzer.Asset(n,entryBytes,header));
                     ModClassifier.Result c=ModClassifier.classify(n,header);
+                    if(c.confidence.equals("SKIP"))continue;
                     count.put(c.category,count.getOrDefault(c.category,0)+1);
+                    if(c.confidence.equals("SAVE"))continue;
                     if(c.confidence.equals("INFO")){
                         informational++;
                         if(informational<=50)infoList.append("• ").append(n).append("\n");
@@ -342,17 +448,22 @@ public class MainActivity extends Activity {
             }
         }
         if(files==0)throw new IOException("ZIP vacío o formato no compatible");
-        StringBuilder summary=new StringBuilder(files+" archivos · "+informational+" informativos (no se instalan)");
+        ModPackStructureAnalyzer.Result structure=ModPackStructureAnalyzer.analyze(archivePaths);
+        StringBuilder summary=new StringBuilder(files+" archivos · "+informational+" informativos · "+structure.optionalModuleCount()+" módulos opcionales · "+structure.saveGameFiles+" partidas · "+structure.photosIgnored+" archivos Photos excluidos");
         for(Map.Entry<String,Integer> x:count.entrySet())summary.append("\n").append(x.getKey()).append(": ").append(x.getValue());
         String flags=probable+" probables · "+review+" por revisar · "+blocked+" bloqueados · "+informational+" informativos omitidos";
         if(conflicts>0)flags+=" · "+conflicts+" posibles conflictos";
+        if(structure.optionalModuleCount()>0)flags+=" · "+structure.optionalModuleCount()+" módulos opcionales";
+        if(structure.saveGameFiles>0)flags+=" · "+structure.saveGameFiles+" partidas separadas";
         if(actionables>150)preview.append("… Vista limitada a 150 archivos instalables/revisables; los conteos incluyen todos.");
         JSONObject m=new JSONObject();
         m.put("name","GTA SA Modpack");m.put("summary",summary.toString());
         m.put("planStatus",flags+" · Sin instalar");
+        m.put("modules",modulesToJson(structure));m.put("photosIgnored",structure.photosIgnored);m.put("saveGameCount",structure.saveGameFiles);
+        String structureReport=structure.report()+"\n\n";
         String infoSection=informational==0?"":"Material informativo — se omite de la instalación:\n"+infoList+(informational>50?"… y "+(informational-50)+" archivos informativos más.\n":"")+"\n";
         String modelAnalysis=ModPackageAnalyzer.analyze(rwAssets,loadObbInventory());
-        m.put("preview",flags+"\n"+infoSection+"Destinos orientativos, no verificados contra el juego.\n\n"+preview+"\n"+modelAnalysis);
+        m.put("preview",flags+"\n"+structureReport+infoSection+"Destinos orientativos, no verificados contra el juego.\n\n"+preview+"\n"+modelAnalysis);
         return m;
     }
 
@@ -438,11 +549,13 @@ public class MainActivity extends Activity {
                 long[] actualTotal={0};
                 StringBuilder preview=new StringBuilder(),infoList=new StringBuilder();
                 List<ModPackageAnalyzer.Asset> rwAssets=new ArrayList<>();
+                List<String> archivePaths=new ArrayList<>();
 
                 for(FileHeader header:headers){
                     if(header.isDirectory())continue;
                     files++;
                     String path=ModClassifier.normalize(header.getFileName()==null?"":header.getFileName());
+                    archivePaths.add(path);
                     if(header.isSplitBefore()||header.isSplitAfter())
                         throw new IOException("RAR multipartes detectado. Por ahora importa un RAR de un solo volumen.");
                     if(header.isEncrypted())
@@ -463,7 +576,9 @@ public class MainActivity extends Activity {
                     if(path.toLowerCase(Locale.ROOT).endsWith(".dff")||path.toLowerCase(Locale.ROOT).endsWith(".txd"))
                         rwAssets.add(new ModPackageAnalyzer.Asset(path,unpacked,headerPrefix));
                     ModClassifier.Result c=ModClassifier.classify(path,headerPrefix);
+                    if(c.confidence.equals("SKIP"))continue;
                     count.put(c.category,count.getOrDefault(c.category,0)+1);
+                    if(c.confidence.equals("SAVE"))continue;
                     if(c.confidence.equals("INFO")){
                         informational++;
                         if(informational<=50)infoList.append("• ").append(path).append("\n");
@@ -486,18 +601,23 @@ public class MainActivity extends Activity {
                     if(!paths.add(path.toLowerCase(Locale.ROOT)))conflicts++;
                 }
                 if(files==0)throw new IOException("El RAR no contiene archivos para analizar.");
-                StringBuilder summary=new StringBuilder(files+" archivos · "+informational+" informativos (no se instalan)");
+                ModPackStructureAnalyzer.Result structure=ModPackStructureAnalyzer.analyze(archivePaths);
+                StringBuilder summary=new StringBuilder(files+" archivos · "+informational+" informativos · "+structure.optionalModuleCount()+" módulos opcionales · "+structure.saveGameFiles+" partidas · "+structure.photosIgnored+" archivos Photos excluidos");
                 for(Map.Entry<String,Integer> x:count.entrySet())
                     summary.append("\n").append(x.getKey()).append(": ").append(x.getValue());
                 String flags=probable+" probables · "+review+" por revisar · "+blocked+" bloqueados · "+informational+" informativos omitidos";
                 if(conflicts>0)flags+=" · "+conflicts+" posibles conflictos";
+                if(structure.optionalModuleCount()>0)flags+=" · "+structure.optionalModuleCount()+" módulos opcionales";
+                if(structure.saveGameFiles>0)flags+=" · "+structure.saveGameFiles+" partidas separadas";
                 if(actionables>150)preview.append("… Vista limitada a 150 archivos instalables/revisables; los conteos incluyen todos.");
                 JSONObject m=new JSONObject();
                 m.put("name","GTA SA Modpack");m.put("summary",summary.toString());
                 m.put("planStatus",flags+" · RAR analizado · Sin instalar");
+                m.put("modules",modulesToJson(structure));m.put("photosIgnored",structure.photosIgnored);m.put("saveGameCount",structure.saveGameFiles);
+                String structureReport=structure.report()+"\n\n";
                 String infoSection=informational==0?"":"Material informativo — se omite de la instalación:\n"+infoList+(informational>50?"… y "+(informational-50)+" archivos informativos más.\n":"")+"\n";
                 String modelAnalysis=ModPackageAnalyzer.analyze(rwAssets,loadObbInventory());
-                m.put("preview",flags+"\nRAR leído sin extraer archivos al almacenamiento.\nSe procesaron los datos de forma controlada para identificar cabeceras; no se modificó GTA SA.\n\n"+infoSection+preview+"\n"+modelAnalysis);
+                m.put("preview",flags+"\n"+structureReport+"RAR leído sin extraer archivos al almacenamiento.\nSe procesaron los datos de forma controlada para identificar cabeceras; no se modificó GTA SA.\n\n"+infoSection+preview+"\n"+modelAnalysis);
                 return m;
             }
         }catch(IOException e){
