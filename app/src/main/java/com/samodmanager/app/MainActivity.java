@@ -64,9 +64,9 @@ public class MainActivity extends Activity {
             v.setPadding(dp(20)+bars.left,dp(28)+bars.top,dp(20)+bars.right,dp(28)+bars.bottom); return i;
         });
         sc.addView(root); setContentView(sc);
-        add(root,text("SA / MOD TOOLS     •     0.3.7",13,ACCENT));
+        add(root,text("SA / MOD TOOLS     •     0.3.8",13,ACCENT));
         add(root,title("SA Mod Manager",32));
-        add(root,text("Agrupa modelos DFF y texturas TXD y compara nombres con el inventario OBB del juego.",16,MUTED));
+        add(root,text("Gestión directa de Android_unprotected, análisis OBB y reconocimiento de modelos DFF/TXD.",16,MUTED));
         LinearLayout game=panel(); add(game,title("GTA San Andreas clásico",20));
         status=text("",15,MUTED); add(game,status);
         add(game,button("Abrir GTA San Andreas",()->{
@@ -86,32 +86,71 @@ public class MainActivity extends Activity {
         catalog=new LinearLayout(this); catalog.setOrientation(1); add(root,catalog);
         refresh(); 
     }
-    @Override protected void onResume(){super.onResume(); if(status!=null) refreshGame(); if(accessStatus!=null&&access!=null)refreshAccess();}
+    @Override protected void onResume(){super.onResume(); if(status!=null) refreshGame(); if(accessStatus!=null)refreshAccess();}
     private LinearLayout accessPanel(){
         LinearLayout p=panel();
-        add(p,title("Acceso al juego",20));
+        add(p,title("Acceso directo al juego",20));
         add(p,text("Android "+android.os.Build.VERSION.RELEASE+" · API "+android.os.Build.VERSION.SDK_INT,14,MUTED));
         accessStatus=text("",14,MUTED);add(p,accessStatus);
-        access=new AccessController(this,this::showAccessReport);
         refreshAccess();
-        add(p,button("Autorizar / diagnosticar Shizuku",()->access.start(false)));
-        add(p,button("Probar escritura con Shizuku",()->new AlertDialog.Builder(this)
-            .setTitle("Prueba de escritura")
-            .setMessage("Cierra GTA SA antes de continuar. Se intentará crear, leer y borrar un archivo temporal único en las carpetas existentes del juego. No se sustituirán archivos originales. Si falla la limpieza, se indicará el nombre del archivo.")
-            .setNegativeButton("Cancelar",null).setPositiveButton("Probar",(d,w)->access.start(true)).show()));
-        add(p,button("Permiso de almacenamiento (opcional)",()->{
-            if(android.os.Build.VERSION.SDK_INT<30){toast("No disponible en esta versión.");return;}
-            try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,Uri.parse("package:"+getPackageName())));}
-            catch(Exception e){toast("Ajuste no disponible: "+e.getClass().getSimpleName());}
-        }));
-        add(p,button("Analizar OBB e IMG internos (solo lectura)",()->access.scanObb()));
-        add(p,text("Analiza los IMG VER2 de tus OBB y guarda un inventario local de DFF/TXD/COL/IFP. Hazlo antes de importar para comparar modelos con el juego. No extrae ni modifica los OBB.",13,MUTED));
-        add(p,button("Diagnosticar rutas estándar y Android_unprotected",()->new Thread(()->{
-            String s=StorageProbe.diagnose(android.os.Process.myUid()/100000,false,"Acceso directo de la APK");
-            runOnUiThread(()->{if(!isDestroyed()&&!isFinishing())showAccessReport(s);});
-        },"direct-probe").start()));
-        add(p,text("No instala mods ni abre carpetas privadas internas. El permiso general no garantiza acceso a Android/data.",13,MUTED));
+        add(p,button("Diagnosticar rutas directamente",()->runDirectDiagnostic(false)));
+        add(p,button("Gestionar permiso de archivos de Android",()->openAllFilesSettings()));
+        add(p,button("Probar escritura directa (con confirmación)",()->new AlertDialog.Builder(this)
+            .setTitle("Prueba de escritura directa")
+            .setMessage("Cierra GTA SA antes de continuar. La aplicación intentará crear, leer y borrar archivos temporales únicos dentro de Android_unprotected/data. No reemplazará archivos del juego.")
+            .setNegativeButton("Cancelar",null)
+            .setPositiveButton("Probar",(d,w)->runDirectDiagnostic(true)).show()));
+        add(p,button("Analizar OBB e IMG directamente (solo lectura)",()->runDirectObbScan()));
+        add(p,text("Modo principal: acceso normal de Android a Android_unprotected. No se inicia ni solicita Shizuku. El análisis OBB se ejecuta dentro de esta aplicación.",13,MUTED));
+
+        LinearLayout fallback=panel();
+        add(fallback,title("Respaldo opcional",17));
+        add(fallback,text("Shizuku queda como alternativa manual si el acceso directo no puede leer o escribir una ruta concreta. No es necesario para el uso habitual de Android_unprotected.",13,MUTED));
+        add(fallback,button("Diagnóstico con Shizuku (opcional)",()->getAccessController().start(false)));
+        add(fallback,button("Analizar OBB con Shizuku (opcional)",()->getAccessController().scanObb()));
+        add(p,fallback);
         return p;
+    }
+    private AccessController getAccessController(){
+        if(access==null)access=new AccessController(this,this::showAccessReport);
+        return access;
+    }
+    private boolean hasDirectStorageAccess(){
+        return android.os.Build.VERSION.SDK_INT>=30&&android.os.Environment.isExternalStorageManager();
+    }
+    private void openAllFilesSettings(){
+        if(android.os.Build.VERSION.SDK_INT<30){
+            toast("El permiso especial de todos los archivos requiere Android 11 o posterior.");
+            return;
+        }
+        if(hasDirectStorageAccess()){
+            toast("El acceso a todos los archivos ya está concedido.");
+            return;
+        }
+        try{
+            startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.parse("package:"+getPackageName())));
+        }catch(Exception first){
+            try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));}
+            catch(Exception second){toast("No se pudieron abrir los ajustes de almacenamiento.");}
+        }
+    }
+    private void runDirectDiagnostic(boolean write){
+        new Thread(()->{
+            String report=StorageProbe.diagnose(android.os.Process.myUid()/100000,write,"Acceso directo de SA Mod Manager");
+            runOnUiThread(()->{if(!isDestroyed()&&!isFinishing())showAccessReport(report);});
+        },"direct-storage-diagnostic").start();
+    }
+    private void runDirectObbScan(){
+        new Thread(()->{
+            String report=StorageProbe.scanObb(android.os.Process.myUid()/100000);
+            runOnUiThread(()->{
+                if(!isDestroyed()&&!isFinishing()){
+                    showAccessReport(report);
+                    refreshAccess();
+                }
+            });
+        },"direct-obb-scan").start();
     }
     private Set<String> loadObbInventory(){
         Set<String> inventory=new LinkedHashSet<>();
@@ -131,7 +170,12 @@ public class MainActivity extends Activity {
         String inventoryStatus=inventory.isEmpty()?"Inventario IMG: pendiente de analizar":
             "Inventario IMG: "+inventory.size()+" recursos guardados"+
             (inventoryAt>0?" · "+new java.text.SimpleDateFormat("dd/MM HH:mm",Locale.ROOT).format(new Date(inventoryAt)):"");
-        accessStatus.setText(access.status()+"\nAcceso general: "+(all?"autorizado":"no autorizado")+"\n"+inventoryStatus);
+        File gameData=new File("/storage/emulated/"+(android.os.Process.myUid()/100000)+"/Android_unprotected/data/"+GAME);
+        File gameObb=new File("/storage/emulated/"+(android.os.Process.myUid()/100000)+"/Android_unprotected/obb/"+GAME);
+        String direct=hasDirectStorageAccess()?"concedido":"pendiente";
+        String routes="Android_unprotected/data: "+(gameData.isDirectory()?"detectado":"no visible")+
+            "\nAndroid_unprotected/obb: "+(gameObb.isDirectory()?"detectado":"no visible");
+        accessStatus.setText("Acceso directo a archivos: "+direct+"\n"+routes+"\n"+inventoryStatus);
     }
     private void showAccessReport(String s){
         if(isDestroyed()||isFinishing())return;
