@@ -110,7 +110,7 @@ final class StorageProbe {
                 try(ZipFile zip=new ZipFile(obb)){
                     opened++;
                     out.append("ZIP: válido · entradas declaradas: ").append(zip.size()).append("\n");
-                    int entries=0,regular=0,dirsCount=0,shown=0,fallback=0;
+                    int entries=0,regular=0,dirsCount=0,shown=0,fallback=0,imgInspected=0,txtInspected=0;
                     int img=0,txd=0,dff=0,ifp=0,texdb=0,config=0,other=0;
                     boolean partial=false;
                     Enumeration<? extends ZipEntry> all=zip.entries();
@@ -142,14 +142,22 @@ final class StorageProbe {
                         if(candidate&&shown<100){
                             shown++;
                             out.append("  ").append(name).append(" (").append(e.getSize()).append(" bytes)\n");
-                            if(isImg&&shown<=8){
+                            if(isImg&&imgInspected<12){
+                                imgInspected++;
                                 try(InputStream in=zip.getInputStream(e)){
-                                    byte[] h=new byte[8];int n=in.read(h);
-                                    out.append("    Cabecera IMG: ");
-                                    if(n<=0)out.append("vacía");
-                                    else for(int k=0;k<n;k++)out.append(String.format(Locale.ROOT,"%02X",h[k]&255)).append(k+1<n?" ":"");
-                                    out.append("\n");
-                                }catch(Exception readError){out.append("    No se pudo leer cabecera: ").append(error(readError)).append("\n");}
+                                    out.append("    ").append(ImgV2Inspector.inspect(in,e.getSize(),24)).append("\n");
+                                }catch(Exception readError){out.append("    No se pudo analizar IMG: ").append(error(readError)).append("\n");}
+                            }
+                            if(lower.startsWith("texdb/")&&lower.endsWith(".txt")&&txtInspected<8&&e.getSize()>0&&e.getSize()<=1048576){
+                                txtInspected++;
+                                try(BufferedReader reader=new BufferedReader(new InputStreamReader(zip.getInputStream(e),java.nio.charset.StandardCharsets.UTF_8))){
+                                    out.append("    Metadatos TEXDB (muestra):\n");
+                                    String line;int lineNo=0;
+                                    while(lineNo<5&&(line=reader.readLine())!=null){
+                                        if(line.length()>180)line=line.substring(0,180)+"…";
+                                        out.append("      ").append(line).append("\n");lineNo++;
+                                    }
+                                }catch(Exception readError){out.append("    No se pudieron leer metadatos: ").append(error(readError)).append("\n");}
                             }
                         } else if(fallback<20 && shown==0){
                             fallback++;
