@@ -75,11 +75,16 @@ public class ModPackInstallPlanTest {
             "anim/anim.img|ped.ifp"
         ));
         ModPackInstallPlan.Result resourcePlan=ModPackInstallPlan.build(resources,Collections.singleton("main"),inventory);
-        check(resourcePlan.imgResourceFiles==3,"DFF TXD and IFP map to verified IMG entries");
-        check(resourcePlan.imgContainerCount==2,"resources are grouped into two original IMG containers");
+        check(resourcePlan.imgResourceFiles==4,"existing and new DFF TXD and IFP assets are assigned");
+        check(resourcePlan.imgContainerCount==2,"resources are grouped into two IMG containers");
         check(find(resourcePlan,ModPackInstallPlan.IMG_RESOURCE_PREFIX+"texdb/gta3.img")!=null,"vehicle model and texture target gta3.img");
         check(find(resourcePlan,ModPackInstallPlan.IMG_RESOURCE_PREFIX+"anim/anim.img")!=null,"animation targets anim.img");
-        check(resourcePlan.skippedSelected==1,"unknown DFF without an OBB match remains excluded");
+        check(resourcePlan.inventoryEntries==3,"inventory entry count is reported");
+        check(resourcePlan.knownReplacements==3&&resourcePlan.plannedNewEntries==1,
+            "known replacements and new IMG entries are distinguished");
+        check(resourcePlan.dffCandidates==2&&resourcePlan.txdCandidates==1&&resourcePlan.ifpCandidates==1,
+            "detected DFF TXD and IFP candidates are counted separately");
+        check(resourcePlan.skippedSelected==0,"vehicle DFF without a base name is planned as a new IMG entry");
 
         Set<String> ambiguousInventory=new HashSet<>(Arrays.asList(
             "texdb/gta3.img|same.dff","texdb/gta_int.img|same.dff"
@@ -89,6 +94,21 @@ public class ModPackInstallPlanTest {
         check(ambiguous.imgResourceFiles==0&&ambiguous.skippedSelected==1,
             "duplicate names in multiple IMG containers are not guessed");
 
-        System.out.println("20 modpack install-plan checks passed");
+        List<ModPackInstallPlan.ArchiveEntry> inferred=Arrays.asList(
+            e("Pack/Cars/newcar.dff",300),e("Pack/Cars/newcar.txd",400),
+            e("Pack/Animations/run.ifp",500),e("Pack/Unknown/fx.dff",200),
+            e("Pack/texdb/gta_int.img/interior.dff",250)
+        );
+        ModPackInstallPlan.Result inferredPlan=ModPackInstallPlan.build(inferred,Collections.singleton("main"));
+        check(inferredPlan.imgResourceFiles==4,"new resources are assigned using explicit or recognized folder hints");
+        check(find(inferredPlan,ModPackInstallPlan.IMG_RESOURCE_PREFIX+"texdb/gta3.img")!=null,
+            "Cars folder infers gta3.img for new vehicle assets");
+        check(find(inferredPlan,ModPackInstallPlan.IMG_RESOURCE_PREFIX+"anim/anim.img")!=null,
+            "Animations folder infers anim.img for new IFP assets");
+        check(find(inferredPlan,ModPackInstallPlan.IMG_RESOURCE_PREFIX+"texdb/gta_int.img")!=null,
+            "explicit gta_int IMG path takes precedence");
+        check(inferredPlan.unmappedImgResources==1,"unknown folder remains excluded instead of guessed");
+
+        System.out.println("28 modpack install-plan checks passed");
     }
 }
