@@ -1,7 +1,7 @@
 name: Android APK
 on:
   push:
-    branches: [main, feature/model-texture-analysis-0.3.7]
+    branches: [main, feature/model-texture-analysis-0.3.8, feature/direct-storage-0.3.8]
   workflow_dispatch:
 permissions:
   contents: read
@@ -35,9 +35,9 @@ jobs:
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
       - name: Name APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk SA-Mod-Manager-0.3.7-debug.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk SA-Mod-Manager-0.3.8-debug.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: SA-Mod-Manager-0.3.7
-          path: SA-Mod-Manager-0.3.7-debug.apk
+          name: SA-Mod-Manager-0.3.8
+          path: SA-Mod-Manager-0.3.8-debug.apk
           retention-days: 7
