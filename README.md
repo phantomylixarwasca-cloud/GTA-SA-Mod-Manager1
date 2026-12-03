@@ -14,3 +14,8 @@ Uses the official Shizuku API 13.1.5 and a dedicated non-daemon UserService. The
 ## 0.3.1 — Android_unprotected path discovery
 
 Adds diagnostics for both standard Android/data and Android/obb and the user-confirmed Android_unprotected/data and Android_unprotected/obb layouts. Missing paths are reported as absent rather than permission failures. Scans are bounded to 5,000 entries, samples up to 20 candidate files, and optional write probes create/read/delete only a unique temporary file in existing game data directories. No game files are changed.
+
+
+## 0.3.2 — Read-only OBB inspector
+
+Adds a Shizuku UserService method that opens the user's GTA SA expansion OBBs as ZIP archives without extracting or modifying them. It reports entry counts and bounded matches for IMG, TXD, DFF, IFP, TEXDB and configuration resources. It samples only the first eight bytes of a small number of IMG entries, caps directory-entry enumeration at 100,000 and limits displayed matches to 100. Original OBBs are never modified.
