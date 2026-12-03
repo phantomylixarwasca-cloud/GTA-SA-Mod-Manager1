@@ -45,3 +45,10 @@ RAR safeguards: maximum compressed archive 1 GiB; maximum 10,000 entries; maximu
 Junrar is distributed under the UnRAR license. This application uses it only to read and extract RAR contents for inspection; it does not implement RAR compression or create RAR-compatible archives. The license notice is bundled at `app/src/main/assets/licenses/JUNRAR-UNRAR-LICENSE.txt`.
 
 RAR5 multivolume archives are rejected by inspecting the RAR5 main-volume header, in addition to checking split-entry flags.
+
+
+## 0.3.6 — Informational assets vs. installable mod files
+
+The ZIP and RAR inspectors now classify common showcase images (for example `Evo1.png` / `Evo2.png`, preview, screenshot, render, cover, logo and thumbnail names) and images inside documentation/preview folders as informational. README, license, changelog, credits and documentation files are also informational. These entries are listed separately as “Material informativo — se omite de la instalación” and excluded from the probable/review/blocked counts and actionable file preview.
+
+Ambiguous root-level images and images in texture folders are not silently discarded: they remain under review as possible source textures. The archive summary still counts all entries and reports the informational total. Both ZIP and RAR inspectors retain this distinction.
