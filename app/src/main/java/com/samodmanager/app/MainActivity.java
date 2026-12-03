@@ -164,7 +164,6 @@ public class MainActivity extends Activity {
         return inventory;
     }
     private void refreshAccess(){
-        boolean all=android.os.Build.VERSION.SDK_INT>=30&&android.os.Environment.isExternalStorageManager();
         Set<String> inventory=loadObbInventory();
         long inventoryAt=getPreferences(0).getLong("obbInventoryAt",0L);
         String inventoryStatus=inventory.isEmpty()?"Inventario IMG: pendiente de analizar":
