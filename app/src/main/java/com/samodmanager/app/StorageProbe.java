@@ -33,11 +33,11 @@ final class StorageProbe {
                 Path root=Paths.get(emulated+relative);
                 out.append("\n").append(root).append("\n");
                 boolean data=relative.contains("/data/");
-                probe(root,write&&data,out);
+                probe(root,write&&data&&group==1,out);
                 if(data&&Files.isDirectory(root.resolve("files"),LinkOption.NOFOLLOW_LINKS)){
                     Path sub=root.resolve("files");
                     out.append("\n").append(sub).append("\n");
-                    if(write)writeProbe(sub,out);
+                    if(write&&group==1)writeProbe(sub,out);
                 }
             }
         }
