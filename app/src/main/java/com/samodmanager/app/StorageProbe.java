@@ -3,6 +3,7 @@ package com.samodmanager.app;
 import java.io.*;
 import java.nio.file.*;
 import java.util.*;
+import java.util.zip.*;
 
 final class StorageProbe {
     private static final String GAME="com.rockstargames.gtasa";
@@ -88,6 +89,91 @@ final class StorageProbe {
         if(nodes>=MAX_NODES||!queue.isEmpty()||errors>0)out.append("Inventario parcial (límite o permisos).\n");
         if(write)writeProbe(root,out);else out.append("Escritura: no probada (requiere confirmación).\n");
     }
+
+    static String scanObb(int userId) {
+        String emulated="/storage/emulated/"+userId+"/";
+        String[] dirs={"Android_unprotected/obb/"+GAME,"Android/obb/"+GAME};
+        StringBuilder out=new StringBuilder("Inspección de paquetes OBB · solo lectura\nPerfil: "+userId+"\n");
+        int opened=0;
+        for(String rel:dirs){
+            File folder=new File(emulated+rel);
+            out.append("\n").append(folder.getAbsolutePath()).append("\n");
+            if(!folder.isDirectory()){out.append("Carpeta no encontrada.\n");continue;}
+            File[] files=folder.listFiles((d,n)->n.toLowerCase(Locale.ROOT).endsWith(".obb"));
+            if(files==null){out.append("No se pudo listar la carpeta.\n");continue;}
+            Arrays.sort(files,Comparator.comparing(File::getName));
+            if(files.length==0){out.append("No hay archivos .obb.\n");continue;}
+            for(File obb:files){
+                out.append("\nOBB: ").append(obb.getName()).append("\n")
+                    .append("Tamaño: ").append(obb.length()).append(" bytes\n");
+                if(!obb.isFile()||!obb.canRead()){out.append("No es un archivo legible.\n");continue;}
+                try(ZipFile zip=new ZipFile(obb)){
+                    opened++;
+                    out.append("ZIP: válido · entradas declaradas: ").append(zip.size()).append("\n");
+                    int entries=0,regular=0,dirsCount=0,shown=0,fallback=0;
+                    int img=0,txd=0,dff=0,ifp=0,texdb=0,config=0,other=0;
+                    boolean partial=false;
+                    Enumeration<? extends ZipEntry> all=zip.entries();
+                    while(all.hasMoreElements()){
+                        ZipEntry e=all.nextElement();
+                        if(++entries>100000){partial=true;break;}
+                        String name=e.getName();
+                        String lower=name.toLowerCase(Locale.ROOT);
+                        if(e.isDirectory()){dirsCount++;continue;}
+                        regular++;
+                        boolean isImg=lower.endsWith(".img");
+                        boolean isTxd=lower.endsWith(".txd");
+                        boolean isDff=lower.endsWith(".dff");
+                        boolean isIfp=lower.endsWith(".ifp");
+                        boolean isTexdb=lower.contains("texdb")||lower.endsWith(".dxt.dat")||
+                            lower.endsWith(".etc.dat")||lower.endsWith(".pvr.dat")||
+                            lower.endsWith(".dxt.toc")||lower.endsWith(".etc.toc");
+                        boolean isConfig=lower.endsWith(".ide")||lower.endsWith(".ipl")||
+                            lower.endsWith(".col")||lower.endsWith(".cfg")||lower.endsWith(".dat");
+                        if(isImg)img++;
+                        else if(isTxd)txd++;
+                        else if(isDff)dff++;
+                        else if(isIfp)ifp++;
+                        else if(isTexdb)texdb++;
+                        else if(isConfig)config++;
+                        else other++;
+                        boolean candidate=isImg||isTxd||isDff||isIfp||isTexdb||isConfig||
+                            lower.contains("gta3")||lower.contains("gta_int")||lower.contains("player");
+                        if(candidate&&shown<100){
+                            shown++;
+                            out.append("  ").append(name).append(" (").append(e.getSize()).append(" bytes)\n");
+                            if(isImg&&shown<=8){
+                                try(InputStream in=zip.getInputStream(e)){
+                                    byte[] h=new byte[8];int n=in.read(h);
+                                    out.append("    Cabecera IMG: ");
+                                    if(n<=0)out.append("vacía");
+                                    else for(int k=0;k<n;k++)out.append(String.format(Locale.ROOT,"%02X",h[k]&255)).append(k+1<n?" ":"");
+                                    out.append("\n");
+                                }catch(Exception readError){out.append("    No se pudo leer cabecera: ").append(error(readError)).append("\n");}
+                            }
+                        } else if(fallback<20 && shown==0){
+                            fallback++;
+                            out.append("  Entrada: ").append(name).append(" (").append(e.getSize()).append(" bytes)\n");
+                        }
+                    }
+                    out.append("Entradas examinadas: ").append(entries).append(partial?" (límite de 100000; parcial)":"").append("\n")
+                        .append("Archivos: ").append(regular).append(" · carpetas: ").append(dirsCount).append("\n")
+                        .append("Recursos detectados: IMG ").append(img).append(" · TXD ").append(txd)
+                        .append(" · DFF ").append(dff).append(" · IFP ").append(ifp)
+                        .append(" · TEXDB ").append(texdb).append(" · configuración ").append(config).append("\n");
+                    if(shown==0&&fallback==0)out.append("No se encontraron entradas de recursos reconocibles.\n");
+                    if(shown>=100)out.append("Listado limitado a 100 entradas relevantes.\n");
+                }catch(Exception e){
+                    out.append("No se pudo abrir como ZIP: ").append(error(e)).append("\n")
+                        .append("No se extrajo ni modificó el OBB.\n");
+                }
+            }
+        }
+        if(opened==0)out.append("\nNo se pudo abrir ningún OBB como ZIP. Puede requerir otro formato de inspección.\n");
+        out.append("\nOperación de solo lectura: los paquetes originales no se modificaron ni extrajeron.\n");
+        return out.toString();
+    }
+
     static void writeProbe(Path root,StringBuilder out){
         Path tmp=null;boolean deleted=false;
         try{
