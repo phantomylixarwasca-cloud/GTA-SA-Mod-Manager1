@@ -96,9 +96,15 @@ final class ModClassifier {
     private static boolean textureSourcePath(String[] parts){
         for(int i=0;i<parts.length-1;i++){
             String component=parts[i].toLowerCase(Locale.ROOT);
+            String compactComponent=compact(component);
             if(component.contains("texture")||component.contains("texdb")||
                 component.equals("txd")||component.startsWith("import to gta")||
-                component.startsWith("import_to_gta"))return true;
+                component.startsWith("import_to_gta")||
+                compactComponent.startsWith("importtotxd")||
+                compactComponent.contains("radar")||compactComponent.contains("bill")||
+                compactComponent.contains("magazine")||compactComponent.contains("painting")||
+                compactComponent.contains("poker")||compactComponent.contains("mural")||
+                compactComponent.contains("sexshop"))return true;
         }
         return false;
     }
