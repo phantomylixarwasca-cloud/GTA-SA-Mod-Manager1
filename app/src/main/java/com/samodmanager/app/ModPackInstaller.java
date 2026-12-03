@@ -62,12 +62,18 @@ final class ModPackInstaller {
     private ModPackInstaller(){}
 
     static Prepared prepareZip(StreamSource source,File cacheRoot,Set<String> selectedModules)throws Exception{
+        return prepareZip(source,cacheRoot,selectedModules,Collections.emptySet(),null);
+    }
+
+    static Prepared prepareZip(StreamSource source,File cacheRoot,Set<String> selectedModules,
+            Set<String> obbInventory,File obbRoot)throws Exception{
         File stage=createStageDirectory(cacheRoot);
         boolean success=false;
         try{
             List<ModPackInstallPlan.ArchiveEntry> entries=scanZip(source);
-            ModPackInstallPlan.Result plan=ModPackInstallPlan.build(entries,selectedModules);
+            ModPackInstallPlan.Result plan=ModPackInstallPlan.build(entries,selectedModules,obbInventory);
             List<StagedItem> staged=extractZip(source,plan,stage);
+            staged=patchImgResources(staged,stage,obbRoot);
             validateStaged(staged);
             success=true;
             return new Prepared(plan,stage,staged);
@@ -77,6 +83,11 @@ final class ModPackInstaller {
     }
 
     static Prepared prepareRar(File rarFile,File cacheRoot,Set<String> selectedModules)throws Exception{
+        return prepareRar(rarFile,cacheRoot,selectedModules,Collections.emptySet(),null);
+    }
+
+    static Prepared prepareRar(File rarFile,File cacheRoot,Set<String> selectedModules,
+            Set<String> obbInventory,File obbRoot)throws Exception{
         if(rarFile==null||!rarFile.isFile())throw new IOException("Archivo RAR temporal no disponible.");
         File stage=createStageDirectory(cacheRoot);
         boolean success=false;
@@ -111,7 +122,7 @@ final class ModPackInstaller {
                     if(byPath.put(key,header)!=null)throw new IOException("El RAR contiene rutas duplicadas: "+path);
                 }
             }
-            ModPackInstallPlan.Result plan=ModPackInstallPlan.build(entries,selectedModules);
+            ModPackInstallPlan.Result plan=ModPackInstallPlan.build(entries,selectedModules,obbInventory);
             List<StagedItem> staged=new ArrayList<>();
             int index=0;
             long actualTotal=0;
@@ -130,12 +141,34 @@ final class ModPackInstaller {
                 if(actualTotal>MAX_TOTAL_BYTES)throw new IOException("El RAR supera 512 MiB extraídos.");
                 staged.add(new StagedItem(item,destination));
             }
+            staged=patchImgResources(staged,stage,obbRoot);
             validateStaged(staged);
             success=true;
             return new Prepared(plan,stage,staged);
         }finally{
             if(!success)deleteTree(stage.toPath());
         }
+    }
+
+    private static List<StagedItem> patchImgResources(List<StagedItem> staged,File stage,File obbRoot)throws IOException{
+        Map<String,List<ImgV2Patcher.Replacement>> grouped=new LinkedHashMap<>();
+        List<StagedItem> result=new ArrayList<>();
+        for(StagedItem item:staged){
+            if(!"IMG_RESOURCE".equals(item.item.kind)){result.add(item);continue;}
+            if(obbRoot==null)throw new IOException("No se indicó la carpeta OBB para reconstruir los IMG.");
+            String container=item.item.targetPath.substring(ModPackInstallPlan.IMG_RESOURCE_PREFIX.length());
+            grouped.computeIfAbsent(container,k->new ArrayList<>()).add(
+                new ImgV2Patcher.Replacement(ModClassifier.leaf(item.item.archivePath),item.stagedFile));
+        }
+        int index=0;
+        for(Map.Entry<String,List<ImgV2Patcher.Replacement>> group:grouped.entrySet()){
+            File patched=new File(stage,String.format(Locale.ROOT,"patched-img-%02d.img",index++));
+            ImgV2Patcher.patchFromObb(obbRoot,group.getKey(),group.getValue(),patched);
+            ModPackInstallPlan.InstallItem output=new ModPackInstallPlan.InstallItem(
+                "IMG reconstruido: "+group.getKey(),group.getKey(),"main","IMG_REPLACEMENT",patched.length());
+            result.add(new StagedItem(output,patched));
+        }
+        return result;
     }
 
     private static List<ModPackInstallPlan.ArchiveEntry> scanZip(StreamSource source)throws IOException{
@@ -212,14 +245,14 @@ final class ModPackInstaller {
                 throw new IOException("Archivo temporal incompleto: "+item.item.archivePath);
             if(!targets.add(item.item.targetPath.toLowerCase(Locale.ROOT)))
                 throw new IOException("Destino duplicado en el plan: "+item.item.targetPath);
-            if(item.item.targetPath.equals("texdb/player.img")){
+            if(item.item.targetPath.toLowerCase(Locale.ROOT).endsWith(".img")){
                 String report;
                 try(InputStream in=new FileInputStream(item.stagedFile)){
                     report=ImgV2Inspector.inspect(in,item.stagedFile.length(),0);
                 }
                 if(!report.contains("IMG VER2 válido")||!report.contains("Entradas sin nombre: 0")||
                     !report.contains("rangos inválidos: 0"))
-                    throw new IOException("player.img no superó la validación IMG VER2: "+report);
+                    throw new IOException(item.item.targetPath+" no superó la validación IMG VER2: "+report);
             }
         }
     }
