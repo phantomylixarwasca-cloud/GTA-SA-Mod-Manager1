@@ -63,6 +63,6 @@ public class ModPackInstallPlanTest {
         catch(java.io.IOException expected){rejected=true;}
         check(rejected,"incomplete TEXDB group rejected");
 
-        System.out.println("13 modpack install-plan checks passed");
+        System.out.println("14 modpack install-plan checks passed");
     }
 }
