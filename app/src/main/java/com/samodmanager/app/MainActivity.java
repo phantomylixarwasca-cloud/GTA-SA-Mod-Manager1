@@ -24,7 +24,8 @@ public class MainActivity extends Activity {
     private static final int PICK = 100;
     private static final int BG = 0xff101418, PANEL = 0xff20282e, ACCENT = 0xffa6e47a, MUTED = 0xffb1bfc7;
     private LinearLayout root, catalog;
-    private TextView status;
+    private TextView status,accessStatus;
+    private AccessController access;
     private Button importButton;
     private JSONArray mods = new JSONArray();
     private int dp(float n) { return (int)(n * getResources().getDisplayMetrics().density + .5f); }
@@ -59,7 +60,7 @@ public class MainActivity extends Activity {
             v.setPadding(dp(20)+bars.left,dp(28)+bars.top,dp(20)+bars.right,dp(28)+bars.bottom); return i;
         });
         sc.addView(root); setContentView(sc);
-        add(root,text("SA / MOD TOOLS     •     0.2.0",13,ACCENT));
+        add(root,text("SA / MOD TOOLS     •     0.3.0",13,ACCENT));
         add(root,title("SA Mod Manager",32));
         add(root,text("Organiza tus mods de San Andreas.",16,MUTED));
         LinearLayout game=panel(); add(game,title("GTA San Andreas clásico",20));
@@ -68,6 +69,7 @@ public class MainActivity extends Activity {
             Intent i=getPackageManager().getLaunchIntentForPackage(GAME);
             if(i!=null) startActivity(i); else toast("Juego clásico no detectado.");
         })); add(root,game);
+        add(root,accessPanel());
         importButton=button("＋  Importar mod ZIP",()->{
             Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);
             i.setType("*/*"); i.addCategory(Intent.CATEGORY_OPENABLE);
@@ -79,7 +81,46 @@ public class MainActivity extends Activity {
         catalog=new LinearLayout(this); catalog.setOrientation(1); add(root,catalog);
         refresh(); 
     }
-    @Override protected void onResume(){super.onResume(); if(status!=null) refreshGame();}
+    @Override protected void onResume(){super.onResume(); if(status!=null) refreshGame(); if(accessStatus!=null&&access!=null)refreshAccess();}
+    private LinearLayout accessPanel(){
+        LinearLayout p=panel();
+        add(p,title("Acceso al juego",20));
+        add(p,text("Android "+android.os.Build.VERSION.RELEASE+" · API "+android.os.Build.VERSION.SDK_INT,14,MUTED));
+        accessStatus=text("",14,MUTED);add(p,accessStatus);
+        access=new AccessController(this,this::showAccessReport);
+        refreshAccess();
+        add(p,button("Autorizar / diagnosticar Shizuku",()->access.start(false)));
+        add(p,button("Probar escritura con Shizuku",()->new AlertDialog.Builder(this)
+            .setTitle("Prueba de escritura")
+            .setMessage("Cierra GTA SA antes de continuar. Se intentará crear, leer y borrar un archivo temporal único en las carpetas existentes del juego. No se sustituirán archivos originales. Si falla la limpieza, se indicará el nombre del archivo.")
+            .setNegativeButton("Cancelar",null).setPositiveButton("Probar",(d,w)->access.start(true)).show()));
+        add(p,button("Permiso de almacenamiento (opcional)",()->{
+            if(android.os.Build.VERSION.SDK_INT<30){toast("No disponible en esta versión.");return;}
+            try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,Uri.parse("package:"+getPackageName())));}
+            catch(Exception e){toast("Ajuste no disponible: "+e.getClass().getSimpleName());}
+        }));
+        add(p,button("Diagnosticar acceso directo",()->new Thread(()->{
+            String s=StorageProbe.diagnose(android.os.Process.myUid()/100000,false,"Acceso directo de la APK");
+            runOnUiThread(()->{if(!isDestroyed()&&!isFinishing())showAccessReport(s);});
+        },"direct-probe").start()));
+        add(p,text("No instala mods ni abre carpetas privadas internas. El permiso general no garantiza acceso a Android/data.",13,MUTED));
+        return p;
+    }
+    private void refreshAccess(){
+        boolean all=android.os.Build.VERSION.SDK_INT>=30&&android.os.Environment.isExternalStorageManager();
+        accessStatus.setText(access.status()+"\nAcceso general: "+(all?"autorizado":"no autorizado"));
+    }
+    private void showAccessReport(String s){
+        if(isDestroyed()||isFinishing())return;
+        refreshAccess();
+        new AlertDialog.Builder(this).setTitle("Diagnóstico de acceso").setMessage(s)
+            .setNeutralButton("Copiar",(d,w)->{
+                android.content.ClipboardManager c=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+                c.setPrimaryClip(android.content.ClipData.newPlainText("Diagnóstico SA",s));
+                toast("Diagnóstico copiado");
+            }).setPositiveButton("Cerrar",null).show();
+    }
+    @Override protected void onDestroy(){if(access!=null)access.close();super.onDestroy();}
     private void refreshGame(){
         try {PackageInfo p=getPackageManager().getPackageInfo(GAME,0);
             status.setText("Detectado • versión "+p.versionName);

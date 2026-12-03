@@ -5,3 +5,7 @@ Independent Android utility for inspecting and managing user-supplied mods for t
 Version 0.2.0 adds recursive mixed ZIP classification, preliminary file-header checks, proposed destinations, duplicate/conflict warnings and a local read-only installation plan. No actual installation or original game index verification is implemented yet. ZIP analysis is limited to 512 MiB decompressed and 10,000 entries. It does not modify game files or bypass Android storage restrictions. No game assets or credentials are included.
 
 The Android debug APK is built on standard public GitHub-hosted Linux runners; see Actions artifacts. Unofficial project; not affiliated with Rockstar Games.
+
+## 0.3.0 — Android access diagnostics
+
+Uses the official Shizuku API 13.1.5 and a dedicated non-daemon UserService. The only privileged operation exposed is a bounded diagnostic of the current user's external GTA SA classic directories. No shell command interface, arbitrary path API, or internal private app access. Read-only by default. An explicitly confirmed temporary-file write/read/delete probe is optional; original game files are never overwritten. Android 17 compatibility must be validated on a physical device. Full storage permission is optional and does not override Android's per-app restrictions. See https://github.com/RikkaApps/Shizuku-API for API documentation.
