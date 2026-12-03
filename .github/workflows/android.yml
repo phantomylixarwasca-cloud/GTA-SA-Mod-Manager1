@@ -26,6 +26,12 @@ jobs:
           if [ ! -f "$HOME/.android/debug.keystore" ]; then
             keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000
           fi
+      - name: Export shared debug signing key for later versions
+        uses: actions/upload-artifact@v4
+        with:
+          name: samod-debug-signing-key-v1
+          path: ~/.android/debug.keystore
+          retention-days: 90
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
