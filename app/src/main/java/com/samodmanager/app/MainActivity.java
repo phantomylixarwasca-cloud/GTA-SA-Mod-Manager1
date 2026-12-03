@@ -19,6 +19,8 @@ import java.util.*;
 import java.util.zip.*;
 import com.github.junrar.Archive;
 import com.github.junrar.rarfile.FileHeader;
+import com.github.junrar.rarfile.BaseBlock;
+import com.github.junrar.rarfile.rar5.Rar5MainHeader;
 import org.json.*;
 
 public class MainActivity extends Activity {
@@ -302,6 +304,12 @@ public class MainActivity extends Activity {
                     throw new IOException("El RAR contiene cabeceras dañadas; se canceló el análisis.");
                 if(archive.isPasswordProtected())
                     throw new IOException("El RAR está protegido con contraseña. El análisis de RAR con contraseña todavía no está habilitado.");
+                if(archive.getMainHeader()!=null&&archive.getMainHeader().isMultiVolume())
+                    throw new IOException("RAR multipartes detectado. Por ahora importa un RAR de un solo volumen.");
+                for(BaseBlock block:archive.getHeaders()){
+                    if(block instanceof Rar5MainHeader&&((Rar5MainHeader)block).isVolume())
+                        throw new IOException("RAR5 multipartes detectado. Por ahora importa un RAR de un solo volumen.");
+                }
                 List<FileHeader> headers=archive.getFileHeaders();
                 if(headers.isEmpty())throw new IOException("El RAR no contiene archivos legibles.");
                 if(headers.size()>MAX_RAR_ENTRIES)throw new IOException("El RAR supera el límite de 10.000 entradas.");
