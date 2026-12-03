@@ -26,7 +26,7 @@ public class ModPackageAnalyzerTest {
         check(report.contains("Variantes numeradas: 6"),"six numbered TXD variants");
         check(report.contains("posibles paintjobs"),"paintjob inference is explicitly tentative");
         check(report.contains("existe en texdb/gta3.img"),"match against OBB inventory");
-        check(report.contains("no se copiarán como si fueran cachés TEXDB")||report.contains("no equivalen directamente"),"no direct TXD-to-TEXDB copy");
+        check(report.contains("no son intercambiables con las cachés TEXDB"),"no direct TXD-to-TEXDB copy");
         check(ModPackageAnalyzer.validDff(vehicle.get(0)),"valid DFF chunk header");
         check(ModPackageAnalyzer.validTxd(vehicle.get(1)),"valid TXD chunk header");
 
