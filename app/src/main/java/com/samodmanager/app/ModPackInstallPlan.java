@@ -23,12 +23,15 @@ final class ModPackInstallPlan {
         final int skippedSelected;
         final long totalBytes;
         final int scriptFiles,fileSwapFiles,imgResourceFiles,imgContainerCount,dffFiles,txdFiles,ifpFiles;
+        final int inventoryEntries,knownReplacements,plannedNewEntries,unmappedImgResources;
         Result(List<InstallItem> files,int skipped,long bytes,int scripts,int swaps,int imgResources,int imgContainers,
-                int dffs,int txds,int ifps){
+                int dffs,int txds,int ifps,int inventoryCount,int replacements,int additions,int unmapped){
             this.files=Collections.unmodifiableList(new ArrayList<>(files));
             skippedSelected=skipped;totalBytes=bytes;scriptFiles=scripts;fileSwapFiles=swaps;
             imgResourceFiles=imgResources;imgContainerCount=imgContainers;
             dffFiles=dffs;txdFiles=txds;ifpFiles=ifps;
+            inventoryEntries=inventoryCount;knownReplacements=replacements;
+            plannedNewEntries=additions;unmappedImgResources=unmapped;
         }
         String summary(){
             return "Recursos seleccionados: "+files.size()+
@@ -36,6 +39,11 @@ final class ModPackInstallPlan {
                 "\nModelos DFF: "+dffFiles+
                 "\nTexturas TXD: "+txdFiles+
                 "\nAnimaciones IFP: "+ifpFiles+
+                "\nEntradas IMG en inventario: "+inventoryEntries+
+                "\nRecursos asignados a IMG: "+imgResourceFiles+
+                "\nCoincidencias para reemplazar: "+knownReplacements+
+                "\nRecursos nuevos/no inventariados para añadir: "+plannedNewEntries+
+                "\nRecursos gráficos sin destino seguro: "+unmappedImgResources+
                 "\nContenedores IMG que se reconstruirán: "+imgContainerCount+
                 "\nSustituciones directas TEXDB: "+fileSwapFiles+
                 "\nOtros archivos seleccionados omitidos: "+skippedSelected+
@@ -68,6 +76,7 @@ final class ModPackInstallPlan {
         List<InstallItem> result=new ArrayList<>();
         Set<String> targets=new HashSet<>(),sourcePaths=new HashSet<>(),imgContainers=new HashSet<>();
         int skipped=0,scripts=0,swaps=0,imgResources=0,dffs=0,txds=0,ifps=0;
+        int replacements=0,additions=0,unmapped=0;
         long total=0;
         for(ArchiveEntry entry:archiveEntries){
             if(entry==null||entry.path==null)continue;
@@ -77,7 +86,11 @@ final class ModPackInstallPlan {
             String module=ModPackStructureAnalyzer.moduleIdForPath(original,paths);
             if(module.isEmpty()||!selected.contains(module)||"save-games".equals(module))continue;
             String target=targetFor(normalized,module,scriptBases,inventory);
-            if(target==null){skipped++;continue;}
+            if(target==null){
+                skipped++;
+                if(isImgResourceExtension(ModClassifier.leaf(normalized).toLowerCase(Locale.ROOT)))unmapped++;
+                continue;
+            }
             if(entry.size<=0)throw new IOException("Archivo vacío o tamaño desconocido: "+original);
             if(entry.size>134217728L)throw new IOException("Una entrada supera el límite de 128 MiB: "+original);
             boolean imgResource=target.startsWith(IMG_RESOURCE_PREFIX);
@@ -89,9 +102,12 @@ final class ModPackInstallPlan {
             if(imgResource){
                 kind="IMG_RESOURCE";imgResources++;imgContainers.add(target.substring(IMG_RESOURCE_PREFIX.length()));
                 String lowerLeaf=ModClassifier.leaf(normalized).toLowerCase(Locale.ROOT);
+                String container=target.substring(IMG_RESOURCE_PREFIX.length());
                 if(lowerLeaf.endsWith(".dff"))dffs++;
                 else if(lowerLeaf.endsWith(".txd"))txds++;
                 else if(lowerLeaf.endsWith(".ifp"))ifps++;
+                if(inventoryContains(container,lowerLeaf,inventory))replacements++;
+                else additions++;
             }
             else if(target.startsWith("texdb/")){kind="FILE_SWAP";swaps++;}
             else{kind="CLEO_SCRIPT";scripts++;}
@@ -100,7 +116,8 @@ final class ModPackInstallPlan {
             result.add(new InstallItem(original,target,module,kind,entry.size));
         }
         validateTextureGroups(result);
-        return new Result(result,skipped,total,scripts,swaps,imgResources,imgContainers.size(),dffs,txds,ifps);
+        return new Result(result,skipped,total,scripts,swaps,imgResources,imgContainers.size(),
+            dffs,txds,ifps,inventory.size(),replacements,additions,unmapped);
     }
 
     private static String targetFor(String path,String module,Set<String> scriptBases,Set<String> inventory){
@@ -115,10 +132,9 @@ final class ModPackInstallPlan {
         String leaf=ModClassifier.leaf(path);
         String lowerLeaf=leaf.toLowerCase(Locale.ROOT);
         if(isImgResourceExtension(lowerLeaf)){
-            String container=uniqueInventoryContainer(leaf,inventory);
+            if(!safeImgName(leaf))return null;
+            String container=resolveImgContainer(path,leaf,inventory);
             if(container.isEmpty())return null;
-            String explicit=ModClassifier.container(path.split("/"));
-            if(!explicit.isEmpty()&&!explicit.equals(container))return null;
             return IMG_RESOURCE_PREFIX+container;
         }
         if(!module.startsWith("variant:nude-cj:"))return null;
@@ -141,60 +157,66 @@ final class ModPackInstallPlan {
         return null;
     }
 
-    private static boolean isImgResourceExtension(String name){
-        return name.endsWith(".dff")||name.endsWith(".txd")||name.endsWith(".ifp");
+    private static String resolveImgContainer(String path,String filename,Set<String> inventory){
+        String explicit=ModClassifier.container(path.split("/"));
+        Set<String> found=matchingInventoryContainers(filename,inventory);
+        if(!explicit.isEmpty()){
+            if(found.isEmpty()||found.contains(explicit))return explicit;
+            return "";
+        }
+        if(found.size()==1)return found.iterator().next();
+        if(found.size()>1)return "";
+        return inferImgContainer(path,filename);
     }
-    private static String uniqueInventoryContainer(String filename,Set<String> inventory){
-        if(inventory==null||inventory.isEmpty())return "";
-        String wanted=filename.toLowerCase(Locale.ROOT);
+
+    private static Set<String> matchingInventoryContainers(String filename,Set<String> inventory){
         Set<String> found=new LinkedHashSet<>();
+        if(inventory==null)return found;
+        String wanted=filename.toLowerCase(Locale.ROOT);
         for(String record:inventory){
             int split=record.indexOf('|');
             if(split<=0||split>=record.length()-1)continue;
             String name=record.substring(split+1).replace('\\','/').toLowerCase(Locale.ROOT);
             if(name.equals(wanted))found.add(record.substring(0,split));
         }
-        return found.size()==1?found.iterator().next():"";
+        return found;
     }
 
-    private static boolean supportedTextureMember(String member,String group){
-        String file=member.substring(member.lastIndexOf('/')+1);
-        if(member.contains("/")||!file.startsWith(group+"."))return false;
-        String rest=file.substring(group.length()+1);
-        if(rest.equals("txt"))return true;
-        String[] parts=rest.split("\\.");
-        if(parts.length!=2)return false;
-        String format=parts[0],extension=parts[1];
-        return (format.equals("pvr")||format.equals("dxt")||format.equals("etc"))&&
-            (extension.equals("dat")||extension.equals("tmb")||extension.equals("toc"));
+    private static boolean inventoryContains(String container,String filename,Set<String> inventory){
+        return inventory!=null&&inventory.contains(container+"|"+filename);
     }
 
-    private static void validateTextureGroups(List<InstallItem> files)throws IOException{
-        boolean hasPlayerImg=false;
-        Map<String,Set<String>> groups=new LinkedHashMap<>();
-        for(InstallItem item:files){
-            String target=item.targetPath.toLowerCase(Locale.ROOT);
-            if(target.equals("texdb/player.img"))hasPlayerImg=true;
-            if(!target.startsWith("texdb/player/")&&!target.startsWith("texdb/playerhi/"))continue;
-            String[] parts=target.split("/");
-            if(parts.length!=3)continue;
-            String group=parts[1],file=parts[2];
-            if(file.equals(group+".txt"))continue;
-            String prefix=group+".";
-            if(!file.startsWith(prefix))continue;
-            String[] bits=file.substring(prefix.length()).split("\\.");
-            if(bits.length!=2)continue;
-            String format=bits[0],extension=bits[1];
-            if(!(format.equals("pvr")||format.equals("dxt")||format.equals("etc")))continue;
-            groups.computeIfAbsent(group+"/"+format,k->new HashSet<>()).add(extension);
+    private static String inferImgContainer(String path,String filename){
+        String[] parts=path.split("/");
+        Set<String> hints=new HashSet<>();
+        for(int i=0;i<parts.length-1;i++)hints.add(compact(parts[i]));
+        String ext=filename.substring(filename.lastIndexOf('.')+1).toLowerCase(Locale.ROOT);
+        if(ext.equals("ifp")){
+            if(hasAny(hints,"cut","cuts","cutscene","cutscenes","cinematic","cinematics"))return "anim/cuts.img";
+            if(hasAny(hints,"anim","anims","animation","animations","moveset","movesets"))return "anim/anim.img";
+            return "";
         }
-        if(!groups.isEmpty()&&!hasPlayerImg)
-            throw new IOException("La variante contiene caché TEXDB, pero falta player.img; se cancela para evitar una instalación incompleta.");
-        for(Map.Entry<String,Set<String>> entry:groups.entrySet()){
-            Set<String> extensions=entry.getValue();
-            if(!extensions.contains("dat")||!extensions.contains("tmb")||!extensions.contains("toc"))
-                throw new IOException("Grupo TEXDB incompleto ("+entry.getKey()+"). Se requieren .dat, .tmb y .toc.");
-        }
+        if(hasAny(hints,"cutscene","cutscenes","cinematic","cinematics"))return "texdb/cutscene.img";
+        if(hasAny(hints,"gtaint","interior","interiors","buildinginterior","interiorobjects"))return "texdb/gta_int.img";
+        if(hasAny(hints,"player","cj","skin","skins","nudecj","character","characters"))return "texdb/player.img";
+        if(hasAny(hints,"vehicle","vehicles","car","cars","auto","autos","bike","bikes","motorcycle","motorcycles","boat","boats","aircraft","planes","weapon","weapons","ped","peds","pedestrian","pedestrians","object","objects","world","map","maps"))return "texdb/gta3.img";
+        return "";
+    }
+
+    private static boolean hasAny(Set<String> values,String... candidates){
+        for(String candidate:candidates)if(values.contains(candidate))return true;
+        return false;
+    }
+
+    private static boolean safeImgName(String name){
+        if(name==null||name.isEmpty()||name.equals(".")||name.equals("..")||
+            name.indexOf('/')>=0||name.indexOf('\\')>=0||name.indexOf(':')>=0)return false;
+        byte[] encoded=name.getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+        return encoded.length<=24&&new String(encoded,java.nio.charset.StandardCharsets.ISO_8859_1).equals(name);
+    }
+
+    private static boolean isImgResourceExtension(String name){
+        return name.endsWith(".dff")||name.endsWith(".txd")||name.endsWith(".ifp");
     }
 
     private static boolean isCleoModsPath(String path){
