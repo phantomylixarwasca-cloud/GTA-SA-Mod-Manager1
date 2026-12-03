@@ -67,7 +67,7 @@ public class MainActivity extends Activity {
             v.setPadding(dp(20)+bars.left,dp(28)+bars.top,dp(20)+bars.right,dp(28)+bars.bottom); return i;
         });
         sc.addView(root); setContentView(sc);
-        add(root,text("SA / MOD TOOLS     •     0.4.2",13,ACCENT));
+        add(root,text("SA / MOD TOOLS     •     0.5.0",13,ACCENT));
         add(root,title("SA Mod Manager",32));
         add(root,text("Gestión directa de Android_unprotected, análisis OBB y reconocimiento de modelos DFF/TXD.",16,MUTED));
         LinearLayout game=panel(); add(game,title("GTA San Andreas clásico",20));
@@ -388,7 +388,8 @@ public class MainActivity extends Activity {
         }
         int photos=mod.optInt("photosIgnored",0);
         if(photos>0)out.append("\nPhotos: ").append(photos).append(" archivos excluidos automáticamente.\n");
-        out.append("\nSelección guardada solo como plan. No se ha instalado, copiado ni modificado ningún archivo del juego.");
+        if(mod.has("lastInstall"))out.append("\nHay una instalación registrada; puedes revertirla desde la tarjeta del mod.");
+        else out.append("\nSelección guardada solo como plan. Todavía no se ha instalado ningún archivo.");
         return out.toString();
     }
     private void showPlanDialog(JSONObject mod){
@@ -504,12 +505,208 @@ public class MainActivity extends Activity {
             add(c,text(m.optString("summary"),14,MUTED));
             add(c,text(m.optString("planStatus","Solo analizado · Sin instalar"),13,ACCENT));
             Button info=button("Ver plan de instalación",()->showPlanDialog(m)); add(c,info);
+            Button install=button("Instalar módulos compatibles",()->prepareModPackInstall(m)); add(c,install);
+            if(m.has("lastInstall")){
+                Button rollback=button("Revertir última instalación",()->confirmModPackRollback(m)); add(c,rollback);
+            }
             Button copy=button("Copiar informe completo",()->copyToClipboard("GTA SA Modpack","GTA SA Modpack\n\n"+m.optString("preview","Sin informe disponible."))); add(c,copy);
             Button remove=button("Quitar del catálogo",()->new AlertDialog.Builder(this).setTitle("Quitar mod")
                 .setMessage("El archivo original no se elimina.").setNegativeButton("Cancelar",null)
                 .setPositiveButton("Quitar",(d,w)->{mods.remove(index);save();refresh();}).show()); add(c,remove); add(catalog,c);
         }
     }
+    private Set<String> selectedModuleIds(JSONObject mod){
+        Set<String> selected=new LinkedHashSet<>();
+        JSONArray modules=mod.optJSONArray("modules");
+        if(modules==null){selected.add("main");return selected;}
+        for(int i=0;i<modules.length();i++){
+            JSONObject item=modules.optJSONObject(i);if(item==null)continue;
+            if("SAVE_GAMES".equals(item.optString("type","")))continue;
+            if(item.optBoolean("selected",item.optBoolean("defaultSelected",false))){
+                String id=item.optString("id","");if(!id.isEmpty())selected.add(id);
+            }
+        }
+        return selected;
+    }
+
+    private Path cleoFileSwapRoot(){
+        int userId=android.os.Process.myUid()/100000;
+        return Paths.get("/storage/emulated/"+userId+"/cleo/sa").toAbsolutePath().normalize();
+    }
+
+    private void prepareModPackInstall(JSONObject mod){
+        String sourceText=mod.optString("sourceUri","");
+        if(sourceText.isEmpty()){toast("Vuelve a importar el archivo: no hay una ruta de origen guardada.");return;}
+        Set<String> selected=selectedModuleIds(mod);
+        if(selected.isEmpty()){toast("No hay módulos seleccionados. Abre el plan y selecciona al menos uno.");return;}
+        Uri source=Uri.parse(sourceText);
+        toast("Preparando instalación segura del GTA SA Modpack...");
+        new Thread(()->{
+            File rar=null;
+            try{
+                ArchiveFormat.Kind kind=ArchiveFormat.fromName(name(source));
+                ModPackInstaller.Prepared prepared;
+                File stageRoot=new File(getCacheDir(),"modpack-install-stage");
+                if(kind==ArchiveFormat.Kind.ZIP){
+                    prepared=ModPackInstaller.prepareZip(
+                        ()->getContentResolver().openInputStream(source),stageRoot,selected);
+                }else if(kind==ArchiveFormat.Kind.RAR){
+                    rar=stageRar(source);
+                    prepared=ModPackInstaller.prepareRar(rar,stageRoot,selected);
+                }else{
+                    throw new IOException("Formato no compatible. Importa ZIP o RAR.");
+                }
+                final ModPackInstaller.Prepared ready=prepared;
+                runOnUiThread(()->{
+                    if(isFinishing()||isDestroyed()){ready.cleanup();return;}
+                    showModPackInstallConfirmation(mod,ready);
+                });
+            }catch(Exception e){
+                String message=e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();
+                runOnUiThread(()->showSaveOperationResult("Preparación de instalación","No se pudo preparar el paquete. No se modificó GTA SA.\n\n"+message));
+            }finally{
+                if(rar!=null)rar.delete();
+            }
+        },"prepare-modpack-install").start();
+    }
+
+    private void showModPackInstallConfirmation(JSONObject mod,ModPackInstaller.Prepared prepared){
+        if(prepared.plan.files.isEmpty()){
+            String message="No hay archivos compatibles para instalar con los módulos seleccionados.\n\n"+
+                prepared.plan.summary()+
+                "\n\nLos DFF/TXD sueltos requieren integración en IMG; las PNG requieren conversión TEXDB. No se copiarán a ciegas.";
+            new AlertDialog.Builder(this).setTitle("Nada compatible para instalar").setMessage(message)
+                .setPositiveButton("Cerrar",(d,w)->prepared.cleanup()).show();
+            return;
+        }
+        Path target=cleoFileSwapRoot();
+        boolean exists=java.nio.file.Files.isDirectory(target,java.nio.file.LinkOption.NOFOLLOW_LINKS);
+        String message="GTA SA Modpack · instalación preparada\n\n"+prepared.plan.summary()+
+            "\n\nDestino CLEO file-swap:\n"+target+
+            (exists?"\nLa carpeta de destino ya existe.":"\nLa carpeta no existe; se creará al instalar.")+
+            "\n\nREQUISITO: CLEO Android con soporte file-swap debe estar instalado y activo. Esta operación no instala la biblioteca CLEO."+
+            "\n\nSe hará copia de seguridad de cada archivo que vaya a reemplazarse. Cierra GTA San Andreas antes de continuar."+
+            "\n\nNo se modificarán los OBB originales ni los IMG/TEXDB originales.";
+        new AlertDialog.Builder(this).setTitle("Confirmar instalación automática").setMessage(message)
+            .setNegativeButton("Cancelar",(d,w)->prepared.cleanup())
+            .setNeutralButton("Copiar plan",(d,w)->{
+                copyToClipboard("Plan de instalación GTA SA Modpack",message);
+                prepared.cleanup();
+            })
+            .setPositiveButton("Instalar",(d,w)->performModPackInstall(mod,prepared)).show();
+    }
+
+    private void performModPackInstall(JSONObject mod,ModPackInstaller.Prepared prepared){
+        if(android.os.Build.VERSION.SDK_INT>=30&&!android.os.Environment.isExternalStorageManager()){
+            prepared.cleanup();
+            new AlertDialog.Builder(this).setTitle("Falta permiso de almacenamiento")
+                .setMessage("Concede el acceso a todos los archivos para escribir en la carpeta CLEO documentada.")
+                .setNegativeButton("Cerrar",null)
+                .setPositiveButton("Abrir ajustes",(d,w)->openAllFilesSettings()).show();
+            return;
+        }
+        Path target=cleoFileSwapRoot();
+        File backup=new File(getFilesDir(),"mod_install_backups/"+System.currentTimeMillis());
+        new Thread(()->{
+            try{
+                ModPackInstaller.InstallResult result=ModPackInstaller.install(prepared,target,backup);
+                JSONObject record=new JSONObject();
+                record.put("targetRoot",result.targetRoot.toString());
+                record.put("backupDirectory",result.backupDirectory.getAbsolutePath());
+                record.put("installedAt",System.currentTimeMillis());
+                JSONArray files=new JSONArray();
+                for(ModPackInstaller.InstalledFile item:result.files){
+                    JSONObject file=new JSONObject();
+                    file.put("targetRelative",item.targetRelative);
+                    file.put("backupRelative",item.backupRelative==null?JSONObject.NULL:item.backupRelative);
+                    file.put("sha256",item.sha256);file.put("size",item.size);files.put(file);
+                }
+                record.put("files",files);
+                runOnUiThread(()->{
+                    try{
+                        mod.put("lastInstall",record);
+                        mod.put("planStatus","Instalado · "+result.files.size()+" archivos · reinicia GTA SA para probar");
+                        save();refresh();
+                    }catch(JSONException ignored){}
+                    prepared.cleanup();
+                    String report="Instalación completada.\n\nArchivos instalados: "+result.files.size()+
+                        "\nArchivos anteriores respaldados: "+result.backupCount+
+                        "\nDestino: "+result.targetRoot+
+                        "\nCopia privada: "+result.backupDirectory+
+                        "\n\nReinicia GTA San Andreas para probar. Los recursos se activarán solo si CLEO Android y su función file-swap están instalados y son compatibles.";
+                    showSaveOperationResult("Instalación de GTA SA Modpack",report);
+                });
+            }catch(Exception e){
+                prepared.cleanup();
+                String detail=e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();
+                runOnUiThread(()->showSaveOperationResult("Instalación cancelada","No se pudo completar la instalación. Se intentó revertir cualquier archivo ya aplicado.\n\n"+detail));
+            }
+        },"install-modpack-files").start();
+    }
+
+    private void confirmModPackRollback(JSONObject mod){
+        JSONObject record=mod.optJSONObject("lastInstall");
+        if(record==null){toast("No hay una instalación que revertir.");return;}
+        String root=record.optString("targetRoot","");
+        String backup=record.optString("backupDirectory","");
+        JSONArray files=record.optJSONArray("files");
+        int count=files==null?0:files.length();
+        new AlertDialog.Builder(this).setTitle("Revertir última instalación")
+            .setMessage("Se restaurarán las versiones anteriores de los archivos reemplazados y se eliminarán los archivos nuevos.\n\nArchivos registrados: "+count+
+                "\nDestino: "+root+"\n\nSi un archivo fue modificado después de instalarlo, se conservará para evitar borrar cambios posteriores. Cierra GTA SA.")
+            .setNegativeButton("Cancelar",null)
+            .setPositiveButton("Revertir",(d,w)->performModPackRollback(mod,root,backup,files)).show();
+    }
+
+    private void performModPackRollback(JSONObject mod,String rootText,String backupText,JSONArray files){
+        if(files==null||rootText.isEmpty()||backupText.isEmpty()){toast("El registro de instalación está incompleto.");return;}
+        new Thread(()->{
+            try{
+                List<ModPackInstaller.InstalledFile> installed=new ArrayList<>();
+                for(int i=0;i<files.length();i++){
+                    JSONObject file=files.optJSONObject(i);if(file==null)continue;
+                    Object backup=file.opt("backupRelative");
+                    String backupRelative=backup==null||backup==JSONObject.NULL?null:String.valueOf(backup);
+                    installed.add(new ModPackInstaller.InstalledFile(
+                        file.optString("targetRelative",""),backupRelative,
+                        file.optString("sha256",""),file.optLong("size",0)));
+                }
+                ModPackInstaller.RollbackResult result=ModPackInstaller.rollback(
+                    Paths.get(rootText),new File(backupText),installed);
+                runOnUiThread(()->{
+                    if(result.conflicts.isEmpty()){
+                        mod.remove("lastInstall");
+                        try{mod.put("planStatus","Instalación revertida · archivos originales restaurados");}catch(JSONException ignored){}
+                    }else{
+                        JSONObject record=mod.optJSONObject("lastInstall");
+                        JSONArray remaining=new JSONArray();
+                        Set<String> conflictNames=new HashSet<>();
+                        for(String conflict:result.conflicts){
+                            int suffix=conflict.indexOf(" (");
+                            conflictNames.add(suffix<0?conflict:conflict.substring(0,suffix));
+                        }
+                        for(int i=0;i<files.length();i++){
+                            JSONObject file=files.optJSONObject(i);
+                            if(file!=null&&conflictNames.contains(file.optString("targetRelative","")))remaining.put(file);
+                        }
+                        if(record!=null)try{record.put("files",remaining);}catch(JSONException ignored){}
+                    }
+                    save();refresh();
+                    StringBuilder report=new StringBuilder("Archivos restaurados: "+result.restored+
+                        "\nArchivos nuevos eliminados: "+result.removed);
+                    if(!result.conflicts.isEmpty()){
+                        report.append("\n\nArchivos conservados porque cambiaron después de instalar:");
+                        for(String conflict:result.conflicts)report.append("\n• ").append(conflict);
+                    }
+                    showSaveOperationResult("Reversión de instalación",report.toString());
+                });
+            }catch(Exception e){
+                String detail=e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();
+                runOnUiThread(()->showSaveOperationResult("No se pudo revertir",detail));
+            }
+        },"rollback-modpack-install").start();
+    }
+
     private void save(){getPreferences(0).edit().putString("mods",mods.toString()).apply();}
     private String name(Uri u){
         try(Cursor c=getContentResolver().query(u,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){
