@@ -30,6 +30,14 @@ public class ModClassifierTest {
         check(ModClassifier.classify("sentinel.png",new byte[0]).confidence.equals("REVISAR"),"ambiguous root image stays review");
         check(ModClassifier.classify("license.txt",new byte[0]).confidence.equals("INFO"),"license document");
         check(ModClassifier.classify("changelog.md",new byte[0]).confidence.equals("INFO"),"changelog document");
-        System.out.println("24 classifier cases passed");
+        ModClassifier.Result sourceTexture=ModClassifier.classify(
+            "GTA SA Modpack/Optional/HD Texture For CJ House/import to gta_int.txt/kitchen/wall1.png",new byte[0]);
+        check(sourceTexture.category.equals("Textura fuente"),"classify texture source from mod texture folder");
+        check(sourceTexture.confidence.equals("REVISAR"),"source PNG requires conversion review");
+        check(sourceTexture.destination.contains("texdb/gta_int.img"),"infer gta_int TEXDB base from import folder");
+        check(sourceTexture.reason.contains("No se instala como PNG"),"do not copy source PNG as game texture");
+        check(ModClassifier.classify("mod/preview/wall1.png",new byte[0]).confidence.equals("INFO"),"preview image excluded");
+        check(ModClassifier.classify("mod/textures/normal.dds",new byte[0]).category.equals("Textura fuente"),"DDS source texture");
+        System.out.println("30 classifier cases passed");
     }
 }
