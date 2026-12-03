@@ -73,3 +73,11 @@ The default access path now runs inside the app process using ordinary Java file
 The primary actions run the direct path diagnostic, the explicitly confirmed temporary write/read/delete probe, and the OBB/IMG v2 scanner without starting Shizuku. The existing `MANAGE_EXTERNAL_STORAGE` declaration is used for the Android special access settings page. The user must grant that permission where Android requires it; this is not silently requested or assumed.
 
 Shizuku is now initialized lazily only when the user deliberately selects one of the clearly labelled optional fallback actions. It is not queried, permission-requested, or bound during normal startup, diagnostics, or direct OBB scans. The app does not automatically write to game files; the only write probe is temporary and requires confirmation.
+ 
+## 0.3.9 — Copyable reports and ModLoader discovery
+
+The ZIP/RAR catalog displays the generic label `GTA SA Modpack` rather than the selected archive filename. Each mod entry offers a full-report copy action so long package analyses can be pasted into a support chat without screenshots. The access diagnostic also labels its clipboard action explicitly.
+
+The package classifier distinguishes source texture images stored under texture/import folders from showcase images and documentation. For folder hints such as `import to gta_int.txt`, it suggests the corresponding Android TEXDB base as a review hint only. PNG/DDS/TGA/TIFF source images are not copied directly into the game cache and still require conversion/compatibility validation.
+
+Adds a read-only ModLoader probe for `configs/ModLoaderCore.ini` and likely loader/mod directories under the game data tree. It copies the configuration contents into the diagnostic, bounded to 128 KiB and 200 lines, and reports directory candidates as unverified. It does not assume that a folder is an active ModLoader target. No installation, backup, replacement, uninstallation, or OBB/IMG/TEXDB modification is enabled until the actual configuration and supported target are confirmed.
