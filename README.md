@@ -90,3 +90,10 @@ Adds a structure pass over ZIP and RAR entry paths. A common GTA SA Modpack wrap
 Files inside Optional/ are grouped by their immediate optional folder. The Nude CJ/CJ BD and Nude CJ/CJ HD folders are exposed as mutually exclusive alternatives and are not selected by default. Remaining reviewable resources form the main-content module, selected by default. The module selector saves a local plan and supports copying the selected plan; it does not install or copy archive files.
 
 Recognized save-game files (including GTASAsfN.b and save extensions inside known save/partida folders) are separated into a dedicated Save Games module. They are not mixed with mod files or selected for mod installation. The archive URI read permission is retained for later, explicit import work. No save-game destination is assumed, and no backup, replacement, restore, export, or game-file write is enabled in this release.
+
+
+## 0.4.1 — Read-only save-game discovery
+
+Adds a dedicated Save Games panel that searches the user's Android_unprotected game-data tree for recognized GTA SA save files. The search is bounded by depth and entry count, ignores Photos directories, and reports relative paths and file sizes only. It does not read save contents or create, copy, replace, or delete files.
+
+The detected path is evidence for a later explicit import/export workflow; it is not treated as a confirmed install target. Save-game import, export, backup and restore remain disabled until a real destination is verified and the user confirms each write.
