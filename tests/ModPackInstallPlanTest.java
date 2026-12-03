@@ -63,6 +63,32 @@ public class ModPackInstallPlanTest {
         catch(java.io.IOException expected){rejected=true;}
         check(rejected,"incomplete TEXDB group rejected");
 
-        System.out.println("14 modpack install-plan checks passed");
+        List<ModPackInstallPlan.ArchiveEntry> resources=Arrays.asList(
+            e("Pack/Cars/infernus.dff",300),
+            e("Pack/Cars/infernus.txd",400),
+            e("Pack/Animations/ped.ifp",500),
+            e("Pack/Cars/unknown.dff",600)
+        );
+        Set<String> inventory=new HashSet<>(Arrays.asList(
+            "texdb/gta3.img|infernus.dff",
+            "texdb/gta3.img|infernus.txd",
+            "anim/anim.img|ped.ifp"
+        ));
+        ModPackInstallPlan.Result resourcePlan=ModPackInstallPlan.build(resources,Collections.singleton("main"),inventory);
+        check(resourcePlan.imgResourceFiles==3,"DFF TXD and IFP map to verified IMG entries");
+        check(resourcePlan.imgContainerCount==2,"resources are grouped into two original IMG containers");
+        check(find(resourcePlan,ModPackInstallPlan.IMG_RESOURCE_PREFIX+"texdb/gta3.img")!=null,"vehicle model and texture target gta3.img");
+        check(find(resourcePlan,ModPackInstallPlan.IMG_RESOURCE_PREFIX+"anim/anim.img")!=null,"animation targets anim.img");
+        check(resourcePlan.skippedSelected==1,"unknown DFF without an OBB match remains excluded");
+
+        Set<String> ambiguousInventory=new HashSet<>(Arrays.asList(
+            "texdb/gta3.img|same.dff","texdb/gta_int.img|same.dff"
+        ));
+        ModPackInstallPlan.Result ambiguous=ModPackInstallPlan.build(
+            Collections.singletonList(e("Pack/same.dff",300)),Collections.singleton("main"),ambiguousInventory);
+        check(ambiguous.imgResourceFiles==0&&ambiguous.skippedSelected==1,
+            "duplicate names in multiple IMG containers are not guessed");
+
+        System.out.println("19 modpack install-plan checks passed");
     }
 }
