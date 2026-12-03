@@ -534,6 +534,17 @@ public class MainActivity extends Activity {
         return Paths.get("/storage/emulated/"+userId+"/cleo/sa").toAbsolutePath().normalize();
     }
 
+    private File gameObbRoot(){
+        int userId=android.os.Process.myUid()/100000;
+        File unprotected=new File("/storage/emulated/"+userId+"/Android_unprotected/obb/"+GAME);
+        File standard=new File("/storage/emulated/"+userId+"/Android/obb/"+GAME);
+        File[] first=unprotected.listFiles((dir,name)->name.toLowerCase(Locale.ROOT).endsWith(".obb"));
+        if(unprotected.isDirectory()&&first!=null&&first.length>0)return unprotected;
+        File[] second=standard.listFiles((dir,name)->name.toLowerCase(Locale.ROOT).endsWith(".obb"));
+        if(standard.isDirectory()&&second!=null&&second.length>0)return standard;
+        return null;
+    }
+
     private void prepareModPackInstall(JSONObject mod){
         String sourceText=mod.optString("sourceUri","");
         if(sourceText.isEmpty()){toast("Vuelve a importar el archivo: no hay una ruta de origen guardada.");return;}
@@ -547,12 +558,14 @@ public class MainActivity extends Activity {
                 ArchiveFormat.Kind kind=ArchiveFormat.fromName(name(source));
                 ModPackInstaller.Prepared prepared;
                 File stageRoot=new File(getCacheDir(),"modpack-install-stage");
+                Set<String> inventory=loadObbInventory();
+                File obbRoot=gameObbRoot();
                 if(kind==ArchiveFormat.Kind.ZIP){
                     prepared=ModPackInstaller.prepareZip(
-                        ()->getContentResolver().openInputStream(source),stageRoot,selected);
+                        ()->getContentResolver().openInputStream(source),stageRoot,selected,inventory,obbRoot);
                 }else if(kind==ArchiveFormat.Kind.RAR){
                     rar=stageRar(source);
-                    prepared=ModPackInstaller.prepareRar(rar,stageRoot,selected);
+                    prepared=ModPackInstaller.prepareRar(rar,stageRoot,selected,inventory,obbRoot);
                 }else{
                     throw new IOException("Formato no compatible. Importa ZIP o RAR.");
                 }
@@ -585,8 +598,9 @@ public class MainActivity extends Activity {
             "\n\nDestino CLEO file-swap:\n"+target+
             (exists?"\nLa carpeta de destino ya existe.":"\nLa carpeta no existe; se creará al instalar.")+
             "\n\nREQUISITO: CLEO Android con soporte file-swap debe estar instalado y activo. Esta operación no instala la biblioteca CLEO. Los scripts se copian por extensión y ubicación; no se validan sus opcodes ni dependencias."+
-            "\n\nSe hará copia de seguridad de cada archivo que vaya a reemplazarse. Cierra GTA San Andreas antes de continuar."+
-            "\n\nNo se modificarán los OBB originales ni los IMG/TEXDB originales.";
+            "\n\nLos DFF/TXD/IFP seleccionados se integran en copias reconstruidas de los IMG originales. Los OBB y IMG originales permanecen intactos."+
+            "\nLos PNG/DDS fuente todavía requieren conversión y se mantienen fuera de esta instalación."+
+            "\n\nSe hará copia de seguridad de cada archivo que vaya a reemplazarse. Cierra GTA San Andreas antes de continuar.";
         new AlertDialog.Builder(this).setTitle("Confirmar instalación automática").setMessage(message)
             .setNegativeButton("Cancelar",(d,w)->prepared.cleanup())
             .setNeutralButton("Copiar plan",(d,w)->{
