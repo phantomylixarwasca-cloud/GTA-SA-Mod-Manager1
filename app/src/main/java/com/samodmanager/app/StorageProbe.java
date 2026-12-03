@@ -6,29 +6,50 @@ import java.util.*;
 
 final class StorageProbe {
     private static final String GAME="com.rockstargames.gtasa";
-    private static final int MAX_NODES=2500, MAX_SAMPLES=12, MAX_SHOW=30;
-    private static final byte[] MARKER={83,65,77,77,3};
+    private static final int MAX_NODES=5000, MAX_SAMPLES=20, MAX_SHOW=60;
+    private static final byte[] MARKER={83,65,77,77,4};
     static String diagnose(int userId,boolean write,String backend){
-        String base="/storage/emulated/"+userId+"/Android/";
+        String emulated="/storage/emulated/"+userId+"/";
         StringBuilder out=new StringBuilder(backend+"\nPerfil: "+userId+"\n");
-        for(String p:new String[]{"data/"+GAME,"obb/"+GAME}){
-            Path root=Paths.get(base+p);
-            out.append("\n").append(root).append("\n");
-            probe(root,write,out);
-            if(p.startsWith("data/")&&Files.isDirectory(root.resolve("files"),LinkOption.NOFOLLOW_LINKS)){
-                Path sub=root.resolve("files");
-                out.append("\n").append(sub).append("\n");
-                if(write)writeProbe(sub,out);
+        Path alternate=Paths.get(emulated+"Android_unprotected");
+        out.append("\nCarpeta Android_unprotected: ");
+        if(Files.isDirectory(alternate,LinkOption.NOFOLLOW_LINKS)){
+            out.append("ENCONTRADA\n");
+            try(DirectoryStream<Path> ds=Files.newDirectoryStream(alternate)){
+                for(Path p:ds)if(Files.isDirectory(p,LinkOption.NOFOLLOW_LINKS)&&!Files.isSymbolicLink(p))
+                    out.append("  ").append(p.getFileName()).append("/\n");
+            }catch(Exception e){out.append("  No se pudo listar: ").append(error(e)).append("\n");}
+        }else out.append("no encontrada\n");
+
+        String[][] candidates={
+            {"Android/data/"+GAME,"Android/obb/"+GAME},
+            {"Android_unprotected/data/"+GAME,"Android_unprotected/obb/"+GAME}
+        };
+        for(int group=0;group<candidates.length;group++){
+            out.append("\n=== ").append(group==0?"RUTAS ANDROID ESTÁNDAR":"RUTAS ANDROID_UNPROTECTED").append(" ===\n");
+            for(int i=0;i<candidates[group].length;i++){
+                String relative=candidates[group][i];
+                Path root=Paths.get(emulated+relative);
+                out.append("\n").append(root).append("\n");
+                boolean data=relative.contains("/data/");
+                probe(root,write&&data,out);
+                if(data&&Files.isDirectory(root.resolve("files"),LinkOption.NOFOLLOW_LINKS)){
+                    Path sub=root.resolve("files");
+                    out.append("\n").append(sub).append("\n");
+                    if(write)writeProbe(sub,out);
+                }
             }
         }
         return out.toString();
     }
     static void probe(Path root,boolean write,StringBuilder out){
+        if(!Files.exists(root,LinkOption.NOFOLLOW_LINKS)){
+            out.append("No existe esta ruta.\n");return;
+        }
         try{
             if(Files.isSymbolicLink(root)){out.append("Ruta simbólica: omitida.\n");return;}
-            try(DirectoryStream<Path> first=Files.newDirectoryStream(root)){
-                out.append("Listar: OK\n");
-            }
+            if(!Files.isDirectory(root,LinkOption.NOFOLLOW_LINKS)){out.append("Existe, pero no es una carpeta.\n");return;}
+            try(DirectoryStream<Path> first=Files.newDirectoryStream(root)){out.append("Listar: OK\n");}
         }catch(Exception e){out.append("Listar: NO / ").append(error(e)).append("\n");return;}
         int nodes=0,samples=0,ok=0,fail=0,shown=0,errors=0,found=0;
         Deque<Path> queue=new ArrayDeque<>();queue.add(root);
@@ -39,12 +60,16 @@ final class StorageProbe {
                     if(++nodes>MAX_NODES)break;
                     if(Files.isSymbolicLink(p))continue;
                     if(Files.isDirectory(p,LinkOption.NOFOLLOW_LINKS)){
-                        if(root.relativize(p).getNameCount()<8)queue.addLast(p);
+                        if(root.relativize(p).getNameCount()<10)queue.addLast(p);
                         continue;
                     }
                     if(!Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS))continue;
                     String n=p.getFileName().toString().toLowerCase(Locale.ROOT);
-                    boolean candidate=n.endsWith(".img")||n.endsWith(".obb")||n.endsWith(".ifp")||n.endsWith(".toc")||n.endsWith(".tmb")||n.endsWith(".dat")||n.endsWith(".cfg")||n.endsWith(".txd");
+                    boolean candidate=n.endsWith(".img")||n.endsWith(".obb")||n.endsWith(".ifp")||
+                        n.endsWith(".toc")||n.endsWith(".tmb")||n.endsWith(".dat")||n.endsWith(".cfg")||
+                        n.endsWith(".txd")||n.endsWith(".dff")||n.endsWith(".pak")||n.endsWith(".bin")||
+                        n.endsWith(".idx")||n.endsWith(".db")||n.endsWith(".meta")||n.endsWith(".ide")||
+                        n.endsWith(".ipl")||n.endsWith(".col")||n.endsWith(".ini")||n.endsWith(".so");
                     if(candidate)found++;
                     if(candidate&&shown<MAX_SHOW){
                         shown++;
@@ -64,14 +89,14 @@ final class StorageProbe {
         if(write)writeProbe(root,out);else out.append("Escritura: no probada (requiere confirmación).\n");
     }
     static void writeProbe(Path root,StringBuilder out){
-        Path tmp=null;boolean verified=false;boolean deleted=false;
+        Path tmp=null;boolean deleted=false;
         try{
             if(Files.isSymbolicLink(root)||!Files.isDirectory(root,LinkOption.NOFOLLOW_LINKS))throw new IOException("directorio no disponible");
             tmp=root.resolve(".samodmanager-probe-"+UUID.randomUUID()+".tmp");
             try(OutputStream os=Files.newOutputStream(tmp,StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE,LinkOption.NOFOLLOW_LINKS)){
                 os.write(MARKER);
             }catch(FileAlreadyExistsException e){tmp=null;throw e;}
-            verified=Arrays.equals(MARKER,Files.readAllBytes(tmp));
+            boolean verified=Arrays.equals(MARKER,Files.readAllBytes(tmp));
             out.append("Escritura y relectura temporal: ").append(verified?"OK":"contenido inesperado").append("\n");
         }catch(Exception e){out.append("Escritura/relectura: NO / ").append(error(e)).append("\n");}
         finally{

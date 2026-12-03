@@ -9,3 +9,8 @@ The Android debug APK is built on standard public GitHub-hosted Linux runners; s
 ## 0.3.0 — Android access diagnostics
 
 Uses the official Shizuku API 13.1.5 and a dedicated non-daemon UserService. The only privileged operation exposed is a bounded diagnostic of the current user's external GTA SA classic directories. No shell command interface, arbitrary path API, or internal private app access. Read-only by default. An explicitly confirmed temporary-file write/read/delete probe is optional; original game files are never overwritten. Android 17 compatibility must be validated on a physical device. Full storage permission is optional and does not override Android's per-app restrictions. See https://github.com/RikkaApps/Shizuku-API for API documentation.
+
+
+## 0.3.1 — Android_unprotected path discovery
+
+Adds diagnostics for both standard Android/data and Android/obb and the user-confirmed Android_unprotected/data and Android_unprotected/obb layouts. Missing paths are reported as absent rather than permission failures. Scans are bounded to 5,000 entries, samples up to 20 candidate files, and optional write probes create/read/delete only a unique temporary file in existing game data directories. No game files are changed.

@@ -44,7 +44,7 @@ final class AccessController {
     AccessController(Activity a,Result o){
         activity=a;output=o;
         args=new Shizuku.UserServiceArgs(new ComponentName(a,GameAccessService.class))
-            .daemon(false).processNameSuffix("game_access").tag("sa_game_access").version(3);
+            .daemon(false).processNameSuffix("game_access").tag("sa_game_access").version(4);
         Shizuku.addRequestPermissionResultListener(permission);
         Shizuku.addBinderDeadListener(dead);
     }
