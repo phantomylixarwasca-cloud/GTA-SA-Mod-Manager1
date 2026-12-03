@@ -105,7 +105,7 @@ public class MainActivity extends Activity {
             catch(Exception e){toast("Ajuste no disponible: "+e.getClass().getSimpleName());}
         }));
         add(p,button("Analizar OBB e IMG internos (solo lectura)",()->access.scanObb()));
-        add(p,text("Inspecciona los OBB y enumera el contenido de los IMG VER2 sin extraer ni modificar archivos.",13,MUTED));
+        add(p,text("Analiza los IMG VER2 de tus OBB y guarda un inventario local de DFF/TXD/COL/IFP. Hazlo antes de importar para comparar modelos con el juego. No extrae ni modifica los OBB.",13,MUTED));
         add(p,button("Diagnosticar rutas estándar y Android_unprotected",()->new Thread(()->{
             String s=StorageProbe.diagnose(android.os.Process.myUid()/100000,false,"Acceso directo de la APK");
             runOnUiThread(()->{if(!isDestroyed()&&!isFinishing())showAccessReport(s);});
@@ -113,17 +113,50 @@ public class MainActivity extends Activity {
         add(p,text("No instala mods ni abre carpetas privadas internas. El permiso general no garantiza acceso a Android/data.",13,MUTED));
         return p;
     }
+    private Set<String> loadObbInventory(){
+        Set<String> inventory=new LinkedHashSet<>();
+        try{
+            JSONArray saved=new JSONArray(getPreferences(0).getString("obbInventory","[]"));
+            for(int i=0;i<saved.length();i++){
+                String value=saved.optString(i,"");
+                if(value.contains("|"))inventory.add(value);
+            }
+        }catch(JSONException ignored){}
+        return inventory;
+    }
     private void refreshAccess(){
         boolean all=android.os.Build.VERSION.SDK_INT>=30&&android.os.Environment.isExternalStorageManager();
-        accessStatus.setText(access.status()+"\nAcceso general: "+(all?"autorizado":"no autorizado"));
+        Set<String> inventory=loadObbInventory();
+        String inventoryStatus=inventory.isEmpty()?"Inventario IMG: pendiente de analizar":
+            "Inventario IMG: "+inventory.size()+" recursos guardados";
+        accessStatus.setText(access.status()+"\nAcceso general: "+(all?"autorizado":"no autorizado")+"\n"+inventoryStatus);
     }
     private void showAccessReport(String s){
         if(isDestroyed()||isFinishing())return;
+        StringBuilder visible=new StringBuilder();
+        Set<String> inventory=new LinkedHashSet<>();
+        for(String line:s.split("\\n")){
+            if(line.startsWith("@@SAMM_INV@@")){
+                String value=line.substring("@@SAMM_INV@@".length()).trim();
+                if(value.contains("|"))inventory.add(value);
+            }else if(!line.startsWith("@@SAMM_INV_COUNT@@")){
+                visible.append(line).append("\n");
+            }
+        }
+        if(!inventory.isEmpty()){
+            JSONArray saved=new JSONArray();
+            for(String value:inventory)saved.put(value);
+            getPreferences(0).edit().putString("obbInventory",saved.toString())
+                .putLong("obbInventoryAt",System.currentTimeMillis()).apply();
+            visible.append("\nInventario IMG guardado en el dispositivo: ").append(inventory.size())
+                .append(" recursos de los contenedores Android compatibles.\n");
+        }
+        String report=visible.toString().trim();
         refreshAccess();
-        new AlertDialog.Builder(this).setTitle("Diagnóstico de acceso").setMessage(s)
+        new AlertDialog.Builder(this).setTitle("Diagnóstico de acceso").setMessage(report)
             .setNeutralButton("Copiar",(d,w)->{
                 android.content.ClipboardManager c=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
-                c.setPrimaryClip(android.content.ClipData.newPlainText("Diagnóstico SA",s));
+                c.setPrimaryClip(android.content.ClipData.newPlainText("Diagnóstico SA",report));
                 toast("Diagnóstico copiado");
             }).setPositiveButton("Cerrar",null).show();
     }
