@@ -61,3 +61,15 @@ The read-only OBB scanner now extracts a compact local index of resource names f
 ZIP and RAR analysis now validates the top-level RenderWare DFF/TXD chunk type and declared payload length against the actual entry size. It groups a DFF with an exact-basename TXD and numbered TXDs (for example `sentinel1.txd` through `sentinel6.txd`). Numbered files are described only as possible paintjob variants inferred from naming; their actual texture content is not decoded.
 
 For each DFF, the report compares the exact entry name with the saved OBB IMG inventory and reports the container if found. If no inventory or exact match exists, the destination remains unresolved instead of guessing. It explicitly warns that Android TEXDB cache groups (`.dat/.tmb/.toc`) are not interchangeable with standalone RenderWare TXD files. No installation, conversion, IMG rebuild, OBB write, or backup operation is performed in this release.
+
+
+## 0.3.8 — Direct Android_unprotected access (Shizuku optional)
+
+The default access path now runs inside the app process using ordinary Java file APIs against the user's shared-storage profile. The app checks and displays the Android all-files access state and whether these locations are visible:
+
+- `Android_unprotected/data/com.rockstargames.gtasa`
+- `Android_unprotected/obb/com.rockstargames.gtasa`
+
+The primary actions run the direct path diagnostic, the explicitly confirmed temporary write/read/delete probe, and the OBB/IMG v2 scanner without starting Shizuku. The existing `MANAGE_EXTERNAL_STORAGE` declaration is used for the Android special access settings page. The user must grant that permission where Android requires it; this is not silently requested or assumed.
+
+Shizuku is now initialized lazily only when the user deliberately selects one of the clearly labelled optional fallback actions. It is not queried, permission-requested, or bound during normal startup, diagnostics, or direct OBB scans. The app does not automatically write to game files; the only write probe is temporary and requires confirmation.
