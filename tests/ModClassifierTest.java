@@ -38,6 +38,11 @@ public class ModClassifierTest {
         check(sourceTexture.reason.contains("No se instala como PNG"),"do not copy source PNG as game texture");
         check(ModClassifier.classify("mod/preview/wall1.png",new byte[0]).confidence.equals("INFO"),"preview image excluded");
         check(ModClassifier.classify("mod/textures/normal.dds",new byte[0]).category.equals("Textura fuente"),"DDS source texture");
-        System.out.println("30 classifier cases passed");
+        check(ModClassifier.classify("pack/Photos/gameplay.jpg",new byte[0]).confidence.equals("SKIP"),"Photos images excluded completely");
+        check(ModClassifier.classify("pack/Photos/notes.txt",new byte[0]).confidence.equals("SKIP"),"all file types under Photos excluded");
+        check(ModClassifier.classify("pack/Save Games/GTASAsf1.b",new byte[0]).confidence.equals("SAVE"),"savegame detected in save folder");
+        check(ModClassifier.classify("GTASAsf2.b",new byte[0]).confidence.equals("SAVE"),"standard GTA save filename detected");
+        check(ModClassifier.classify("pack/saves/readme.txt",new byte[0]).confidence.equals("INFO"),"documentation in save folder is not a savegame");
+        System.out.println("35 classifier cases passed");
     }
 }
