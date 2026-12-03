@@ -59,7 +59,7 @@ public class MainActivity extends Activity {
             v.setPadding(dp(20)+bars.left,dp(28)+bars.top,dp(20)+bars.right,dp(28)+bars.bottom); return i;
         });
         sc.addView(root); setContentView(sc);
-        add(root,text("SA / MOD TOOLS     •     0.1.0",13,ACCENT));
+        add(root,text("SA / MOD TOOLS     •     0.2.0",13,ACCENT));
         add(root,title("SA Mod Manager",32));
         add(root,text("Organiza tus mods de San Andreas.",16,MUTED));
         LinearLayout game=panel(); add(game,title("GTA San Andreas clásico",20));
@@ -94,8 +94,8 @@ public class MainActivity extends Activity {
             final int index=i;
             LinearLayout c=panel(); add(c,title(m.optString("name"),18));
             add(c,text(m.optString("summary"),14,MUTED));
-            add(c,text("Solo analizado · Sin instalar",13,ACCENT));
-            Button info=button("Ver archivos",()->new AlertDialog.Builder(this).setTitle(m.optString("name"))
+            add(c,text(m.optString("planStatus","Solo analizado · Sin instalar"),13,ACCENT));
+            Button info=button("Ver plan de instalación",()->new AlertDialog.Builder(this).setTitle(m.optString("name"))
                 .setMessage(m.optString("preview")).setPositiveButton("Cerrar",null).show()); add(c,info);
             Button remove=button("Quitar del catálogo",()->new AlertDialog.Builder(this).setTitle("Quitar mod")
                 .setMessage("El archivo original no se elimina.").setNegativeButton("Cancelar",null)
@@ -131,7 +131,10 @@ public class MainActivity extends Activity {
         }).start();
     }
     private JSONObject inspect(Uri u)throws Exception {
-        Map<String,Integer> count=new TreeMap<>(); int entries=0, unsafe=0;
+        Map<String,Integer> count=new LinkedHashMap<>();
+        Map<String,Integer> destinations=new HashMap<>();
+        Set<String> paths=new HashSet<>();
+        int entries=0, files=0, review=0, blocked=0, probable=0, conflicts=0;
         long bytes=0; StringBuilder preview=new StringBuilder();
         try(InputStream raw=getContentResolver().openInputStream(u)){
             if(raw==null)throw new IOException("archivo no accesible");
@@ -139,30 +142,45 @@ public class MainActivity extends Activity {
                 ZipEntry e; byte[] buffer=new byte[32768];
                 while((e=zip.getNextEntry())!=null){
                     if(++entries>10000)throw new IOException("demasiados archivos");
-                    String n=e.getName().replace('\\','/');
-                    if(n.startsWith("/")||n.matches("^[A-Za-z]:.*")||Arrays.asList(n.split("/")).contains(".."))unsafe++;
-                    if(!e.isDirectory()){
-                        int dot=n.lastIndexOf('.');
-                        String ext=dot>=0?n.substring(dot+1).toLowerCase(Locale.ROOT):"sin extensión";
-                        if(ext.length()>24)ext="otros";
-                        count.put(ext,count.getOrDefault(ext,0)+1);
-                        if(entries<=60)preview.append(n.length()>180?n.substring(0,180):n).append('\n');
+                    String n=ModClassifier.normalize(e.getName());
+                    ByteArrayOutputStream prefix=new ByteArrayOutputStream(16);
+                    int k;
+                    while((k=zip.read(buffer))!=-1){
+                        bytes+=k;if(bytes>536870912L)throw new IOException("ZIP supera el límite de análisis de 512 MiB");
+                        int need=16-prefix.size();if(need>0)prefix.write(buffer,0,Math.min(need,k));
                     }
-                    int k; while((k=zip.read(buffer))!=-1){bytes+=k;if(bytes>536870912L)throw new IOException("ZIP supera el límite de análisis de 512 MiB");}
                     zip.closeEntry();
+                    if(e.isDirectory()){if(ModClassifier.unsafe(n))blocked++;continue;}
+                    files++;
+                    ModClassifier.Result c=ModClassifier.classify(n,prefix.toByteArray());
+                    count.put(c.category,count.getOrDefault(c.category,0)+1);
+                    if(c.confidence.equals("REVISAR"))review++;
+                    if(c.confidence.equals("BLOQUEADO"))blocked++;
+                    if(c.confidence.equals("PROBABLE")){
+                        probable++;
+                        int seen=destinations.getOrDefault(c.destination,0);
+                        if(seen>0)conflicts++;
+                        destinations.put(c.destination,seen+1);
+                    }
+                    if(!paths.add(n.toLowerCase(Locale.ROOT)))conflicts++;
+                    if(files<=150){
+                        preview.append(n.length()>200?n.substring(0,200)+"…":n)
+                            .append("\n  ").append(c.category).append(" · ").append(c.confidence)
+                            .append("\n  → ").append(c.destination).append("\n  ").append(c.reason).append("\n\n");
+                    }
                 }
             }
         }
-        if(entries==0)throw new IOException("ZIP vacío o formato no compatible");
-        StringBuilder summary=new StringBuilder(entries+" entradas");
-        for(Map.Entry<String,Integer> x:count.entrySet()){
-            if(summary.length()>350){summary.append(" · …");break;}
-            summary.append(" · ").append(x.getKey()).append(": ").append(x.getValue());
-        }
-        if(unsafe>0)summary.append(" · ADVERTENCIA: ").append(unsafe).append(" rutas inseguras");
-        if(entries>60)preview.append("… Vista limitada a 60 entradas.");
+        if(files==0)throw new IOException("ZIP vacío o formato no compatible");
+        StringBuilder summary=new StringBuilder(files+" archivos");
+        for(Map.Entry<String,Integer> x:count.entrySet())summary.append("\n").append(x.getKey()).append(": ").append(x.getValue());
+        String flags=probable+" probables · "+review+" por revisar · "+blocked+" bloqueados";
+        if(conflicts>0)flags+=" · "+conflicts+" posibles conflictos";
+        if(files>150)preview.append("… Vista limitada a 150 archivos; los conteos incluyen todos.");
         JSONObject m=new JSONObject();
-        m.put("name",name(u));m.put("summary",summary.toString());m.put("preview",preview.toString());
+        m.put("name",name(u));m.put("summary",summary.toString());
+        m.put("planStatus",flags+" · Sin instalar");
+        m.put("preview",flags+"\nDestinos orientativos, no verificados contra el juego.\n\n"+preview);
         return m;
     }
 }
