@@ -12,11 +12,16 @@ final class ModClassifier {
         "handling.cfg","vehicles.ide","weapon.dat","ped.dat","peds.ide","timecyc.dat",
         "gta.dat","default.dat","carcols.dat","carmods.dat","water.dat","object.dat",
         "surface.dat","surfinfo.dat","popcycle.dat","pedstats.dat","shopping.dat"));
-    private static final Set<String> IMG=new HashSet<>(Arrays.asList("gta3","gta_int","player","cutscene","gta3.img","gta_int.img","player.img","cutscene.img","anim.img","cuts.img"));
+    private static final Set<String> IMG=new HashSet<>(Arrays.asList(
+        "gta3","gta_int","player","cutscene","gta3.img","gta_int.img","player.img",
+        "cutscene.img","anim.img","cuts.img"));
+    private static final Set<String> INFO_DIRS=new HashSet<>(Arrays.asList(
+        "preview","previews","screenshot","screenshots","screen","screens","pictures",
+        "photos","showcase","documentation","docs","manual","readme","extras","extra"));
     static String normalize(String p){return p.replace('\\','/');}
     static boolean unsafe(String p){
         p=normalize(p);
-        return p.startsWith("/")||p.matches("^[A-Za-z]:.*")||p.indexOf('\0')>=0||Arrays.asList(p.split("/")).contains("..");
+        return p.startsWith("/")||p.matches("^[A-Za-z]:.*")||p.indexOf('\\0')>=0||Arrays.asList(p.split("/")).contains("..");
     }
     static String leaf(String p){return p.substring(p.lastIndexOf('/')+1);}
     static boolean has(String[] parts,String value){for(int i=0;i<parts.length-1;i++)if(parts[i].equals(value))return true;return false;}
@@ -43,6 +48,17 @@ final class ModClassifier {
     static boolean starts(byte[] b,String s){byte[] x=s.getBytes(StandardCharsets.US_ASCII);if(b.length<x.length)return false;for(int i=0;i<x.length;i++)if(b[i]!=x[i])return false;return true;}
     static boolean rw(byte[] b,int id){return b.length>=12&&(b[0]&255)==id&&b[1]==0&&b[2]==0&&b[3]==0;}
     static Result result(String c,String d,String f,String r){return new Result(c,d,f,r);}
+
+    static boolean isInformationalImage(String path){
+        String p=normalize(path).toLowerCase(Locale.ROOT);
+        String n=leaf(p);
+        String ext=n.substring(n.lastIndexOf('.')+1);
+        if(!(ext.equals("png")||ext.equals("jpg")||ext.equals("jpeg")||ext.equals("webp")||ext.equals("gif")||ext.equals("bmp")))return false;
+        String[] parts=p.split("/");
+        for(int i=0;i<parts.length-1;i++)if(INFO_DIRS.contains(parts[i]))return true;
+        return n.matches("^(evo|preview|screenshot|screen|render|cover|logo|thumb|thumbnail|banner|poster|photo|picture|pic|image|img)[-_ .]?\\d*\\.(png|jpg|jpeg|webp|gif|bmp)$");
+    }
+
     static Result classify(String path,byte[] header){
         if(unsafe(path))return result("Bloqueado","Ninguno","BLOQUEADO","Ruta insegura");
         String p=normalize(path).toLowerCase(Locale.ROOT), n=leaf(p);
@@ -53,16 +69,21 @@ final class ModClassifier {
         if(n.endsWith(".txt")&&has(parts,"texdb")&&!n.startsWith("readme"))
             return result("Índice texdb","texdb / "+n,"REVISAR","Comprobar que pertenece a la caché correspondiente");
         if(DATA.contains(n))return result("Configuración","data/"+n,"PROBABLE","Nombre de archivo conocido; comprobar versión");
-        if(n.startsWith("readme")||n.startsWith("leeme")||n.startsWith("install")||n.startsWith("instrucciones")||n.endsWith(".pdf"))
-            return result("Instrucciones","No se instala","INFO","Consultar instrucciones del autor");
+        if(n.startsWith("readme")||n.startsWith("leeme")||n.startsWith("install")||
+            n.startsWith("instrucciones")||n.startsWith("license")||n.startsWith("licence")||
+            n.startsWith("changelog")||n.startsWith("credits")||n.endsWith(".pdf")||
+            n.endsWith(".md")||n.endsWith(".nfo")||n.endsWith(".url"))
+            return result("Material informativo","No se instala","INFO","Documento o instrucciones del autor; se conserva como referencia y se omite de la instalación");
+        if(isInformationalImage(p))
+            return result("Imagen de referencia","No se instala","INFO","Captura, vista previa o imagen de presentación; no forma parte de los archivos instalables");
         if(n.endsWith(".dff")){
             if(!rw(header,0x10)&&!rw(header,0x2b))return result("Modelo DFF","Sin confirmar","REVISAR","Cabecera RenderWare no reconocida");
             return result("Modelo DFF",img.isEmpty()?"Comparar con inventario de IMG Android":img+" / "+n,img.isEmpty()?"REVISAR":"PROBABLE",img.isEmpty()?"El nombre no identifica por sí solo el contenedor":"Contenedor Android identificado; comprobar que la entrada base exista");
         }
         if(n.endsWith(".txd"))
             return result("Textura TXD","Importar a texdb / identificar base","REVISAR",rw(header,0x16)?"Diccionario RenderWare; comprobar plataforma":"Cabecera no reconocida");
-        if(n.endsWith(".png")||n.endsWith(".bmp")||n.endsWith(".jpg")||n.endsWith(".jpeg")||n.endsWith(".dds"))
-            return result("Imagen de textura","Identificar textura y base texdb","REVISAR","El nombre no garantiza el destino");
+        if(n.endsWith(".png")||n.endsWith(".bmp")||n.endsWith(".jpg")||n.endsWith(".jpeg")||n.endsWith(".webp")||n.endsWith(".gif")||n.endsWith(".dds"))
+            return result("Imagen de textura","Identificar textura y base texdb","REVISAR","Imagen fuente; confirmar si es una textura que debe convertirse o una imagen de referencia");
         if(n.endsWith(".ifp")){
             boolean signature=starts(header,"ANPK")||starts(header,"ANP3");
             if(!signature)return result("Animación IFP","Sin confirmar","REVISAR","Cabecera IFP no reconocida");
