@@ -24,3 +24,8 @@ Adds a Shizuku UserService method that opens the user's GTA SA expansion OBBs as
 ## 0.3.3 — Nested IMG v2 directory inspection
 
 The OBB inspector now parses the VER2 header and 32-byte directory records of IMG archives contained inside the OBB ZIP entries. It reports nested DFF, TXD, COL, IFP, IPL, IDE and other entry names, counts, and basic sector-range validation. It reads only the IMG header and directory table; it does not extract model or texture payloads and never modifies OBB files. Small TEXDB text metadata samples are displayed for format identification. Parser tests cover valid headers, streaming-size handling, out-of-range entries, invalid signatures and truncated tables.
+
+
+## 0.3.4 — Android resource container map
+
+Uses the inspected Android OBB layout as the canonical target map for explicit ZIP paths: `anim/anim.img`, `anim/cuts.img`, `texdb/cutscene.img`, `texdb/gta3.img`, `texdb/gta_int.img`, and `texdb/player.img`. Explicit model, collision and animation paths inside these containers are mapped to their Android locations. Standalone DFF files remain review-only until their base container is identified; texture cache groups remain review-only. No OBB is modified and no mod is installed automatically.
