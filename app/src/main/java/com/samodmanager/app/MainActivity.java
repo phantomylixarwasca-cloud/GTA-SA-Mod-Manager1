@@ -67,7 +67,7 @@ public class MainActivity extends Activity {
             v.setPadding(dp(20)+bars.left,dp(28)+bars.top,dp(20)+bars.right,dp(28)+bars.bottom); return i;
         });
         sc.addView(root); setContentView(sc);
-        add(root,text("SA / MOD TOOLS     •     0.5.0",13,ACCENT));
+        add(root,text("SA / MOD TOOLS     •     0.6.0",13,ACCENT));
         add(root,title("SA Mod Manager",32));
         add(root,text("Análisis ZIP/RAR, selección de módulos e instalación reversible de recursos compatibles.",16,MUTED));
         LinearLayout game=panel(); add(game,title("GTA San Andreas clásico",20));
