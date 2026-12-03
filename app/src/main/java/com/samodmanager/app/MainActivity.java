@@ -17,6 +17,7 @@ import android.widget.*;
 import java.io.*;
 import java.util.*;
 import java.util.zip.*;
+import java.nio.file.Paths;
 import com.github.junrar.Archive;
 import com.github.junrar.rarfile.FileHeader;
 import com.github.junrar.rarfile.BaseBlock;
@@ -64,7 +65,7 @@ public class MainActivity extends Activity {
             v.setPadding(dp(20)+bars.left,dp(28)+bars.top,dp(20)+bars.right,dp(28)+bars.bottom); return i;
         });
         sc.addView(root); setContentView(sc);
-        add(root,text("SA / MOD TOOLS     •     0.3.8",13,ACCENT));
+        add(root,text("SA / MOD TOOLS     •     0.3.9",13,ACCENT));
         add(root,title("SA Mod Manager",32));
         add(root,text("Gestión directa de Android_unprotected, análisis OBB y reconocimiento de modelos DFF/TXD.",16,MUTED));
         LinearLayout game=panel(); add(game,title("GTA San Andreas clásico",20));
@@ -101,6 +102,7 @@ public class MainActivity extends Activity {
             .setNegativeButton("Cancelar",null)
             .setPositiveButton("Probar",(d,w)->runDirectDiagnostic(true)).show()));
         add(p,button("Analizar OBB e IMG directamente (solo lectura)",()->runDirectObbScan()));
+        add(p,button("Detectar ModLoader y rutas (solo lectura)",()->runModLoaderProbe()));
         add(p,text("Modo principal: acceso normal de Android a Android_unprotected. No se inicia ni solicita Shizuku. El análisis OBB se ejecuta dentro de esta aplicación.",13,MUTED));
 
         LinearLayout fallback=panel();
@@ -152,6 +154,14 @@ public class MainActivity extends Activity {
             });
         },"direct-obb-scan").start();
     }
+    private void runModLoaderProbe(){
+        new Thread(()->{
+            int userId=android.os.Process.myUid()/100000;
+            java.nio.file.Path gameData=Paths.get("/storage/emulated/"+userId+"/Android_unprotected/data/"+GAME);
+            String report=ModLoaderProbe.inspect(gameData);
+            runOnUiThread(()->{if(!isDestroyed()&&!isFinishing())showAccessReport(report);});
+        },"direct-modloader-probe").start();
+    }
     private Set<String> loadObbInventory(){
         Set<String> inventory=new LinkedHashSet<>();
         try{
@@ -175,6 +185,18 @@ public class MainActivity extends Activity {
         String routes="Android_unprotected/data: "+(gameData.isDirectory()?"detectado":"no visible")+
             "\nAndroid_unprotected/obb: "+(gameObb.isDirectory()?"detectado":"no visible");
         accessStatus.setText("Acceso directo a archivos: "+direct+"\n"+routes+"\n"+inventoryStatus);
+    }
+    private void copyToClipboard(String label,String value){
+        android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+        if(clipboard==null){toast("No se pudo acceder al portapapeles.");return;}
+        clipboard.setPrimaryClip(android.content.ClipData.newPlainText(label,value));
+        toast("Informe copiado. Ya puedes pegarlo en el chat.");
+    }
+    private void showPlanDialog(JSONObject mod){
+        String report="GTA SA Modpack\n\n"+mod.optString("preview","Sin informe disponible.");
+        new AlertDialog.Builder(this).setTitle("GTA SA Modpack").setMessage(mod.optString("preview","Sin informe disponible."))
+            .setNeutralButton("Copiar informe completo",(d,w)->copyToClipboard("GTA SA Modpack",report))
+            .setPositiveButton("Cerrar",null).show();
     }
     private void showAccessReport(String s){
         if(isDestroyed()||isFinishing())return;
@@ -205,11 +227,7 @@ public class MainActivity extends Activity {
         String report=visible.toString().trim();
         refreshAccess();
         new AlertDialog.Builder(this).setTitle("Diagnóstico de acceso").setMessage(report)
-            .setNeutralButton("Copiar",(d,w)->{
-                android.content.ClipboardManager c=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
-                c.setPrimaryClip(android.content.ClipData.newPlainText("Diagnóstico SA",report));
-                toast("Diagnóstico copiado");
-            }).setPositiveButton("Cerrar",null).show();
+            .setNeutralButton("Copiar diagnóstico",(d,w)->copyToClipboard("Diagnóstico SA Mod Manager",report)).setPositiveButton("Cerrar",null).show();
     }
     @Override protected void onDestroy(){if(access!=null)access.close();super.onDestroy();}
     private void refreshGame(){
@@ -227,8 +245,8 @@ public class MainActivity extends Activity {
             LinearLayout c=panel(); add(c,title(m.optString("name"),18));
             add(c,text(m.optString("summary"),14,MUTED));
             add(c,text(m.optString("planStatus","Solo analizado · Sin instalar"),13,ACCENT));
-            Button info=button("Ver plan de instalación",()->new AlertDialog.Builder(this).setTitle(m.optString("name"))
-                .setMessage(m.optString("preview")).setPositiveButton("Cerrar",null).show()); add(c,info);
+            Button info=button("Ver plan de instalación",()->showPlanDialog(m)); add(c,info);
+            Button copy=button("Copiar informe completo",()->copyToClipboard("GTA SA Modpack","GTA SA Modpack\n\n"+m.optString("preview","Sin informe disponible."))); add(c,copy);
             Button remove=button("Quitar del catálogo",()->new AlertDialog.Builder(this).setTitle("Quitar mod")
                 .setMessage("El archivo original no se elimina.").setNegativeButton("Cancelar",null)
                 .setPositiveButton("Quitar",(d,w)->{mods.remove(index);save();refresh();}).show()); add(c,remove); add(catalog,c);
@@ -330,7 +348,7 @@ public class MainActivity extends Activity {
         if(conflicts>0)flags+=" · "+conflicts+" posibles conflictos";
         if(actionables>150)preview.append("… Vista limitada a 150 archivos instalables/revisables; los conteos incluyen todos.");
         JSONObject m=new JSONObject();
-        m.put("name",archiveName);m.put("summary",summary.toString());
+        m.put("name","GTA SA Modpack");m.put("summary",summary.toString());
         m.put("planStatus",flags+" · Sin instalar");
         String infoSection=informational==0?"":"Material informativo — se omite de la instalación:\n"+infoList+(informational>50?"… y "+(informational-50)+" archivos informativos más.\n":"")+"\n";
         String modelAnalysis=ModPackageAnalyzer.analyze(rwAssets,loadObbInventory());
@@ -475,7 +493,7 @@ public class MainActivity extends Activity {
                 if(conflicts>0)flags+=" · "+conflicts+" posibles conflictos";
                 if(actionables>150)preview.append("… Vista limitada a 150 archivos instalables/revisables; los conteos incluyen todos.");
                 JSONObject m=new JSONObject();
-                m.put("name",archiveName);m.put("summary",summary.toString());
+                m.put("name","GTA SA Modpack");m.put("summary",summary.toString());
                 m.put("planStatus",flags+" · RAR analizado · Sin instalar");
                 String infoSection=informational==0?"":"Material informativo — se omite de la instalación:\n"+infoList+(informational>50?"… y "+(informational-50)+" archivos informativos más.\n":"")+"\n";
                 String modelAnalysis=ModPackageAnalyzer.analyze(rwAssets,loadObbInventory());
