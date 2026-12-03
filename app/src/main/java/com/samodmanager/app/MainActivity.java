@@ -127,29 +127,37 @@ public class MainActivity extends Activity {
     private void refreshAccess(){
         boolean all=android.os.Build.VERSION.SDK_INT>=30&&android.os.Environment.isExternalStorageManager();
         Set<String> inventory=loadObbInventory();
+        long inventoryAt=getPreferences(0).getLong("obbInventoryAt",0L);
         String inventoryStatus=inventory.isEmpty()?"Inventario IMG: pendiente de analizar":
-            "Inventario IMG: "+inventory.size()+" recursos guardados";
+            "Inventario IMG: "+inventory.size()+" recursos guardados"+
+            (inventoryAt>0?" · "+new java.text.SimpleDateFormat("dd/MM HH:mm",Locale.ROOT).format(new Date(inventoryAt)):"");
         accessStatus.setText(access.status()+"\nAcceso general: "+(all?"autorizado":"no autorizado")+"\n"+inventoryStatus);
     }
     private void showAccessReport(String s){
         if(isDestroyed()||isFinishing())return;
         StringBuilder visible=new StringBuilder();
         Set<String> inventory=new LinkedHashSet<>();
+        int inventoryCount=-1;
         for(String line:s.split("\\n")){
             if(line.startsWith("@@SAMM_INV@@")){
                 String value=line.substring("@@SAMM_INV@@".length()).trim();
                 if(value.contains("|"))inventory.add(value);
-            }else if(!line.startsWith("@@SAMM_INV_COUNT@@")){
+            }else if(line.startsWith("@@SAMM_INV_COUNT@@")){
+                try{inventoryCount=Integer.parseInt(line.substring("@@SAMM_INV_COUNT@@".length()).trim());}
+                catch(NumberFormatException ignored){inventoryCount=-1;}
+            }else{
                 visible.append(line).append("\n");
             }
         }
-        if(!inventory.isEmpty()){
+        if(inventoryCount>=0){
             JSONArray saved=new JSONArray();
             for(String value:inventory)saved.put(value);
             getPreferences(0).edit().putString("obbInventory",saved.toString())
                 .putLong("obbInventoryAt",System.currentTimeMillis()).apply();
-            visible.append("\nInventario IMG guardado en el dispositivo: ").append(inventory.size())
+            visible.append("\nInventario IMG actualizado: ").append(inventory.size())
                 .append(" recursos de los contenedores Android compatibles.\n");
+            if(inventory.size()!=inventoryCount)
+                visible.append("Aviso: el número de entradas leídas difiere del contador informado.\n");
         }
         String report=visible.toString().trim();
         refreshAccess();
