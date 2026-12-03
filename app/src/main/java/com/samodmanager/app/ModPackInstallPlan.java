@@ -3,8 +3,9 @@ package com.samodmanager.app;
 import java.io.IOException;
 import java.util.*;
 
-/** Maps only known, loader-compatible modpack resources to fixed CLEO file-swap destinations. */
+/** Maps supported mod resources to CLEO file-swap files or entries inside verified IMG containers. */
 final class ModPackInstallPlan {
+    static final String IMG_RESOURCE_PREFIX="__img_patch__/";
     static final class ArchiveEntry {
         final String path;
         final long size;
@@ -21,25 +22,33 @@ final class ModPackInstallPlan {
         final List<InstallItem> files;
         final int skippedSelected;
         final long totalBytes;
-        final int scriptFiles,fileSwapFiles;
-        Result(List<InstallItem> files,int skipped,long bytes,int scripts,int swaps){
+        final int scriptFiles,fileSwapFiles,imgResourceFiles,imgContainerCount;
+        Result(List<InstallItem> files,int skipped,long bytes,int scripts,int swaps,int imgResources,int imgContainers){
             this.files=Collections.unmodifiableList(new ArrayList<>(files));
             skippedSelected=skipped;totalBytes=bytes;scriptFiles=scripts;fileSwapFiles=swaps;
+            imgResourceFiles=imgResources;imgContainerCount=imgContainers;
         }
         String summary(){
-            return "Archivos preparados: "+files.size()+
+            return "Recursos seleccionados: "+files.size()+
                 "\nScripts CLEO: "+scriptFiles+
-                "\nSustituciones de archivos: "+fileSwapFiles+
+                "\nRecursos DFF/TXD/IFP/COL dentro de IMG: "+imgResourceFiles+
+                "\nContenedores IMG que se reconstruirán: "+imgContainerCount+
+                "\nSustituciones directas TEXDB: "+fileSwapFiles+
                 "\nOtros archivos seleccionados omitidos: "+skippedSelected+
-                "\nTamaño total: "+totalBytes+" bytes";
+                "\nTamaño de recursos del modpack: "+totalBytes+" bytes";
         }
     }
 
     private ModPackInstallPlan(){}
 
     static Result build(Collection<ArchiveEntry> archiveEntries,Set<String> selectedModules)throws IOException{
+        return build(archiveEntries,selectedModules,Collections.emptySet());
+    }
+
+    static Result build(Collection<ArchiveEntry> archiveEntries,Set<String> selectedModules,Set<String> obbInventory)throws IOException{
         if(archiveEntries==null||archiveEntries.isEmpty())throw new IOException("El paquete no contiene archivos.");
         Set<String> selected=selectedModules==null?Collections.emptySet():selectedModules;
+        Set<String> inventory=obbInventory==null?Collections.emptySet():obbInventory;
         List<String> paths=new ArrayList<>();
         for(ArchiveEntry entry:archiveEntries)if(entry!=null&&entry.path!=null)paths.add(entry.path);
         Set<String> scriptBases=new HashSet<>();
@@ -53,8 +62,8 @@ final class ModPackInstallPlan {
         }
 
         List<InstallItem> result=new ArrayList<>();
-        Set<String> targets=new HashSet<>(),sourcePaths=new HashSet<>();
-        int skipped=0,scripts=0,swaps=0;
+        Set<String> targets=new HashSet<>(),sourcePaths=new HashSet<>(),imgContainers=new HashSet<>();
+        int skipped=0,scripts=0,swaps=0,imgResources=0;
         long total=0;
         for(ArchiveEntry entry:archiveEntries){
             if(entry==null||entry.path==null)continue;
@@ -63,25 +72,28 @@ final class ModPackInstallPlan {
             String normalized=ModPackStructureAnalyzer.normalizedPath(original,paths);
             String module=ModPackStructureAnalyzer.moduleIdForPath(original,paths);
             if(module.isEmpty()||!selected.contains(module)||"save-games".equals(module))continue;
-            String target=targetFor(normalized,module,scriptBases);
+            String target=targetFor(normalized,module,scriptBases,inventory);
             if(target==null){skipped++;continue;}
             if(entry.size<=0)throw new IOException("Archivo vacío o tamaño desconocido: "+original);
             if(entry.size>134217728L)throw new IOException("Una entrada supera el límite de 128 MiB: "+original);
-            String targetKey=target.toLowerCase(Locale.ROOT);
+            boolean imgResource=target.startsWith(IMG_RESOURCE_PREFIX);
+            String targetKey=imgResource?(target+"/"+ModClassifier.leaf(normalized)).toLowerCase(Locale.ROOT):target.toLowerCase(Locale.ROOT);
             String sourceKey=original.toLowerCase(Locale.ROOT);
-            if(!targets.add(targetKey))throw new IOException("Dos archivos intentan ocupar el mismo destino: "+target);
+            if(!targets.add(targetKey))throw new IOException("Dos archivos intentan ocupar el mismo destino/recurso: "+targetKey);
             if(!sourcePaths.add(sourceKey))throw new IOException("El archivo está duplicado dentro del paquete: "+original);
-            String kind=target.startsWith("texdb/")?"FILE_SWAP":"CLEO_SCRIPT";
-            if("CLEO_SCRIPT".equals(kind))scripts++;else swaps++;
+            String kind;
+            if(imgResource){kind="IMG_RESOURCE";imgResources++;imgContainers.add(target.substring(IMG_RESOURCE_PREFIX.length()));}
+            else if(target.startsWith("texdb/")){kind="FILE_SWAP";swaps++;}
+            else{kind="CLEO_SCRIPT";scripts++;}
             total+=entry.size;
-            if(total>536870912L)throw new IOException("La instalación supera el límite de 512 MiB.");
+            if(total>536870912L)throw new IOException("Los recursos seleccionados superan el límite de 512 MiB.");
             result.add(new InstallItem(original,target,module,kind,entry.size));
         }
         validateTextureGroups(result);
-        return new Result(result,skipped,total,scripts,swaps);
+        return new Result(result,skipped,total,scripts,swaps,imgResources,imgContainers.size());
     }
 
-    private static String targetFor(String path,String module,Set<String> scriptBases){
+    private static String targetFor(String path,String module,Set<String> scriptBases,Set<String> inventory){
         if(path==null||path.isEmpty())return null;
         if(isCleoModsPath(path)){
             String leaf=ModClassifier.leaf(path);
@@ -90,7 +102,15 @@ final class ModPackInstallPlan {
             if(lowerLeaf.endsWith(".fxt")&&scriptBases.contains(stem(lowerLeaf)))return safeLeaf(leaf)?leaf:null;
             return null;
         }
-        String lower=path.toLowerCase(Locale.ROOT);
+        String leaf=ModClassifier.leaf(path);
+        String lowerLeaf=leaf.toLowerCase(Locale.ROOT);
+        if(isImgResourceExtension(lowerLeaf)){
+            String container=uniqueInventoryContainer(leaf,inventory);
+            if(container.isEmpty())return null;
+            String explicit=ModClassifier.container(path.split("/"));
+            if(!explicit.isEmpty()&&!explicit.equals(container))return null;
+            return IMG_RESOURCE_PREFIX+container;
+        }
         if(!module.startsWith("variant:nude-cj:"))return null;
         String[] parts=path.split("/");
         int nude=-1;
@@ -109,6 +129,23 @@ final class ModPackInstallPlan {
         if(relLower.startsWith("playerhi/")&&supportedTextureMember(relLower.substring("playerhi/".length()),"playerhi"))
             return "texdb/"+relative;
         return null;
+    }
+
+    private static boolean isImgResourceExtension(String name){
+        return name.endsWith(".dff")||name.endsWith(".txd")||name.endsWith(".ifp")||name.endsWith(".col")||
+            name.endsWith(".cut")||name.endsWith(".dat");
+    }
+    private static String uniqueInventoryContainer(String filename,Set<String> inventory){
+        if(inventory==null||inventory.isEmpty())return "";
+        String wanted=filename.toLowerCase(Locale.ROOT);
+        Set<String> found=new LinkedHashSet<>();
+        for(String record:inventory){
+            int split=record.indexOf('|');
+            if(split<=0||split>=record.length()-1)continue;
+            String name=record.substring(split+1).replace('\\','/').toLowerCase(Locale.ROOT);
+            if(name.equals(wanted))found.add(record.substring(0,split));
+        }
+        return found.size()==1?found.iterator().next():"";
     }
 
     private static boolean supportedTextureMember(String member,String group){
