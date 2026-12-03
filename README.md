@@ -29,3 +29,6 @@ The OBB inspector now parses the VER2 header and 32-byte directory records of IM
 ## 0.3.4 — Android resource container map
 
 Uses the inspected Android OBB layout as the canonical target map for explicit ZIP paths: `anim/anim.img`, `anim/cuts.img`, `texdb/cutscene.img`, `texdb/gta3.img`, `texdb/gta_int.img`, and `texdb/player.img`. Explicit model, collision and animation paths inside these containers are mapped to their Android locations. Standalone DFF files remain review-only until their base container is identified; texture cache groups remain review-only. No OBB is modified and no mod is installed automatically.
+
+
+Observed Android OBB inventory (device scan, 2026-12-03): `anim/anim.img` (133 IFP), `anim/cuts.img` (444 IFP/CUT/DAT), `texdb/cutscene.img` (317 DFF), `texdb/gta3.img` (13,557 entries), `texdb/gta_int.img` (1,967 entries), and `texdb/player.img` (152 DFF). These are observed containers, not permission to overwrite OBB contents. The installer remains preview-only pending a verified ModLoader destination and a reversible write strategy.
