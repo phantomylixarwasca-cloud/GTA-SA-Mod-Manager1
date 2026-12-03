@@ -89,7 +89,8 @@ final class ImgV2Patcher {
                 throw new IOException("El IMG original no tiene firma VER2.");
             long count=u32(header,4);
             long tableBytes=8L+count*32L;
-            if(count<=0||count>MAX_ENTRIES||tableBytes>base.length())
+            long minimumDataOffset=((tableBytes+SECTOR-1)/SECTOR)*SECTOR;
+            if(count<=0||count>MAX_ENTRIES||tableBytes>base.length()||minimumDataOffset>base.length())
                 throw new IOException("La tabla IMG original está fuera de límites.");
             for(long i=0;i<count;i++){
                 byte[] row=new byte[32];in.readFully(row);
@@ -105,11 +106,19 @@ final class ImgV2Patcher {
                 if(!names.add(key))throw new IOException("El IMG original contiene nombres duplicados: "+entry.name);
                 entry.oldOffsetBytes=oldOffsetSectors*SECTOR;
                 entry.oldDataBytes=(long)sectors*SECTOR;
-                if(sectors<=0||entry.oldOffsetBytes<tableBytes||entry.oldOffsetBytes>base.length()||
+                if(sectors<=0||entry.oldOffsetBytes<minimumDataOffset||entry.oldOffsetBytes>base.length()||
                     entry.oldDataBytes>base.length()-entry.oldOffsetBytes)
                     throw new IOException("Rango inválido en IMG original para "+entry.name);
                 entry.replacement=replacementMap.remove(key);
                 entries.add(entry);
+            }
+            List<Entry> byOffset=new ArrayList<>(entries);
+            byOffset.sort(Comparator.comparingLong(e->e.oldOffsetBytes));
+            long previousEnd=minimumDataOffset;
+            for(Entry entry:byOffset){
+                if(entry.oldOffsetBytes<previousEnd)
+                    throw new IOException("Las entradas IMG originales se solapan cerca de "+entry.name);
+                previousEnd=entry.oldOffsetBytes+entry.oldDataBytes;
             }
             if(!replacementMap.isEmpty())
                 throw new IOException("No se encontraron dentro del IMG original: "+replacementMap.keySet());
