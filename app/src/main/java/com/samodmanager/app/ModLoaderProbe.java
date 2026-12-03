@@ -38,13 +38,13 @@ final class ModLoaderProbe {
                     int lines=0;
                     try(BufferedReader reader=Files.newBufferedReader(config,StandardCharsets.UTF_8)){
                         String line;
-                        while((line=reader.readLine())!=null&&lines<MAX_CONFIG_LINES){
+                        while(lines<MAX_CONFIG_LINES&&(line=reader.readLine())!=null){
                             out.append(String.format(Locale.ROOT,"%03d",lines+1)).append(" | ")
                                 .append(line.length()>500?line.substring(0,500)+"…":line).append("\n");
                             lines++;
                         }
-                        if(reader.readLine()!=null)out.append("… contenido truncado tras ")
-                            .append(MAX_CONFIG_LINES).append(" líneas.\n");
+                        if(lines==MAX_CONFIG_LINES&&reader.readLine()!=null)
+                            out.append("… contenido truncado tras ").append(MAX_CONFIG_LINES).append(" líneas.\n");
                     }
                 }
             }catch(Exception e){
