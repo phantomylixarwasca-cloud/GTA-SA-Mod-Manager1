@@ -24,21 +24,24 @@ final class ModPackInstallPlan {
         final long totalBytes;
         final int scriptFiles,fileSwapFiles,imgResourceFiles,imgContainerCount,dffFiles,txdFiles,ifpFiles;
         final int inventoryEntries,knownReplacements,plannedNewEntries,unmappedImgResources;
+        final int dffCandidates,txdCandidates,ifpCandidates;
         Result(List<InstallItem> files,int skipped,long bytes,int scripts,int swaps,int imgResources,int imgContainers,
-                int dffs,int txds,int ifps,int inventoryCount,int replacements,int additions,int unmapped){
+                int dffs,int txds,int ifps,int inventoryCount,int replacements,int additions,int unmapped,
+                int dffFound,int txdFound,int ifpFound){
             this.files=Collections.unmodifiableList(new ArrayList<>(files));
             skippedSelected=skipped;totalBytes=bytes;scriptFiles=scripts;fileSwapFiles=swaps;
             imgResourceFiles=imgResources;imgContainerCount=imgContainers;
             dffFiles=dffs;txdFiles=txds;ifpFiles=ifps;
             inventoryEntries=inventoryCount;knownReplacements=replacements;
             plannedNewEntries=additions;unmappedImgResources=unmapped;
+            dffCandidates=dffFound;txdCandidates=txdFound;ifpCandidates=ifpFound;
         }
         String summary(){
             return "Recursos seleccionados: "+files.size()+
                 "\nScripts CLEO: "+scriptFiles+
-                "\nModelos DFF: "+dffFiles+
-                "\nTexturas TXD: "+txdFiles+
-                "\nAnimaciones IFP: "+ifpFiles+
+                "\nModelos DFF detectados/asignados: "+dffCandidates+"/"+dffFiles+
+                "\nTexturas TXD detectadas/asignadas: "+txdCandidates+"/"+txdFiles+
+                "\nAnimaciones IFP detectadas/asignadas: "+ifpCandidates+"/"+ifpFiles+
                 "\nEntradas IMG en inventario: "+inventoryEntries+
                 "\nRecursos asignados a IMG: "+imgResourceFiles+
                 "\nCoincidencias para reemplazar: "+knownReplacements+
@@ -76,7 +79,7 @@ final class ModPackInstallPlan {
         List<InstallItem> result=new ArrayList<>();
         Set<String> targets=new HashSet<>(),sourcePaths=new HashSet<>(),imgContainers=new HashSet<>();
         int skipped=0,scripts=0,swaps=0,imgResources=0,dffs=0,txds=0,ifps=0;
-        int replacements=0,additions=0,unmapped=0;
+        int replacements=0,additions=0,unmapped=0,dffFound=0,txdFound=0,ifpFound=0;
         long total=0;
         for(ArchiveEntry entry:archiveEntries){
             if(entry==null||entry.path==null)continue;
@@ -85,6 +88,10 @@ final class ModPackInstallPlan {
             String normalized=ModPackStructureAnalyzer.normalizedPath(original,paths);
             String module=ModPackStructureAnalyzer.moduleIdForPath(original,paths);
             if(module.isEmpty()||!selected.contains(module)||"save-games".equals(module))continue;
+            String candidateLeaf=ModClassifier.leaf(normalized).toLowerCase(Locale.ROOT);
+            if(candidateLeaf.endsWith(".dff"))dffFound++;
+            else if(candidateLeaf.endsWith(".txd"))txdFound++;
+            else if(candidateLeaf.endsWith(".ifp"))ifpFound++;
             String target=targetFor(normalized,module,scriptBases,inventory);
             if(target==null){
                 skipped++;
@@ -117,7 +124,7 @@ final class ModPackInstallPlan {
         }
         validateTextureGroups(result);
         return new Result(result,skipped,total,scripts,swaps,imgResources,imgContainers.size(),
-            dffs,txds,ifps,inventory.size(),replacements,additions,unmapped);
+            dffs,txds,ifps,inventory.size(),replacements,additions,unmapped,dffFound,txdFound,ifpFound);
     }
 
     private static String targetFor(String path,String module,Set<String> scriptBases,Set<String> inventory){
@@ -183,7 +190,10 @@ final class ModPackInstallPlan {
     }
 
     private static boolean inventoryContains(String container,String filename,Set<String> inventory){
-        return inventory!=null&&inventory.contains(container+"|"+filename);
+        if(inventory==null)return false;
+        String wanted=container+"|"+filename;
+        for(String record:inventory)if(record.equalsIgnoreCase(wanted))return true;
+        return false;
     }
 
     private static String inferImgContainer(String path,String filename){
