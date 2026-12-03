@@ -53,10 +53,19 @@ final class ImgV2Patcher {
             throw new IOException("La carpeta temporal para reconstruir IMG no existe.");
         long sourceSize=selectedEntrySize;
         if(sourceSize>0){
-            long required=sourceSize>=(MAX_IMG_BYTES-33554432L)/2?MAX_IMG_BYTES:sourceSize*2+33554432L;
+            long addedBytes=0;
+            for(Replacement replacement:replacements){
+                if(replacement==null||replacement.file==null)continue;
+                long size=replacement.file.length();
+                if(addedBytes>Long.MAX_VALUE-size)throw new IOException("Tamaño total de recursos IMG fuera de rango.");
+                addedBytes+=size;
+            }
+            long required=Long.MAX_VALUE;
+            if(sourceSize<=(Long.MAX_VALUE-33554432L-addedBytes)/2)
+                required=sourceSize*2+addedBytes+33554432L;
             if(output.getParentFile().getUsableSpace()<required)
                 throw new IOException("Espacio libre insuficiente para reconstruir "+container+
-                    ". Se necesita aproximadamente "+required+" bytes temporales.");
+                    ". Se necesitan aproximadamente "+required+" bytes temporales, incluidos los recursos nuevos.");
         }
         File base=File.createTempFile("samm-base-img-",".img",output.getParentFile());
         try{
@@ -139,7 +148,7 @@ final class ImgV2Patcher {
                 for(Replacement addition:replacementMap.values()){
                     byte[] encoded=addition.name.getBytes(StandardCharsets.ISO_8859_1);
                     if(encoded.length>24||!new String(encoded,StandardCharsets.ISO_8859_1).equals(addition.name))
-                        throw new IOException("Nombre nuevo incompatible con IMG VER2 (máximo 24 bytes ASCII): "+addition.name);
+                        throw new IOException("Nombre nuevo incompatible con IMG VER2 (máximo 24 bytes de un solo byte): "+addition.name);
                     Entry entry=new Entry();
                     entry.name=addition.name;
                     entry.nameBytes=encoded;
