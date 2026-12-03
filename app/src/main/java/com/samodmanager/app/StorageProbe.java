@@ -191,10 +191,8 @@ final class StorageProbe {
         }
         if(opened==0)out.append("\nNo se pudo abrir ningún OBB como ZIP. Puede requerir otro formato de inspección.\n");
         out.append("\nOperación de solo lectura: los paquetes originales no se modificaron ni extrajeron.\n");
-        if(!inventoryRecords.isEmpty()){
-            out.append("@@SAMM_INV_COUNT@@").append(inventoryRecords.size()).append("\n");
-            for(String record:inventoryRecords)out.append("@@SAMM_INV@@").append(record).append("\n");
-        }
+        out.append("@@SAMM_INV_COUNT@@").append(inventoryRecords.size()).append("\n");
+        for(String record:inventoryRecords)out.append("@@SAMM_INV@@").append(record).append("\n");
         return out.toString();
     }
 
