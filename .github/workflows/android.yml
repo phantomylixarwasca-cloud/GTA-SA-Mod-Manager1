@@ -1,7 +1,7 @@
 name: Android APK
 on:
   push:
-    branches: [main, feature/model-texture-analysis-0.3.8, feature/direct-storage-0.3.8]
+    branches: [main, feature/direct-storage-0.3.8]
   workflow_dispatch:
 permissions:
   contents: read
