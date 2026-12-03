@@ -95,6 +95,7 @@ final class StorageProbe {
         String[] dirs={"Android_unprotected/obb/"+GAME,"Android/obb/"+GAME};
         StringBuilder out=new StringBuilder("Inspección de paquetes OBB · solo lectura\nPerfil: "+userId+"\n");
         int opened=0;
+        Set<String> inventoryRecords=new LinkedHashSet<>();
         for(String rel:dirs){
             File folder=new File(emulated+rel);
             out.append("\n").append(folder.getAbsolutePath()).append("\n");
@@ -137,6 +138,17 @@ final class StorageProbe {
                         else if(isTexdb)texdb++;
                         else if(isConfig)config++;
                         else other++;
+                        String inventoryContainer=inventoryContainer(lower);
+                        if(!inventoryContainer.isEmpty()&&inventoryRecords.size()<25000&&e.getSize()>0){
+                            try(InputStream inv=zip.getInputStream(e)){
+                                for(String resource:ImgV2Inspector.readResourceNames(inv,e.getSize())){
+                                    if(inventoryRecords.size()>=25000)break;
+                                    inventoryRecords.add(inventoryContainer+"|"+resource);
+                                }
+                            }catch(Exception inventoryError){
+                                out.append("No se pudo generar inventario de ").append(name).append(": ").append(error(inventoryError)).append("\n");
+                            }
+                        }
                         boolean candidate=isImg||isTxd||isDff||isIfp||isTexdb||isConfig||
                             lower.contains("gta3")||lower.contains("gta_int")||lower.contains("player");
                         if(candidate&&shown<100){
@@ -179,7 +191,23 @@ final class StorageProbe {
         }
         if(opened==0)out.append("\nNo se pudo abrir ningún OBB como ZIP. Puede requerir otro formato de inspección.\n");
         out.append("\nOperación de solo lectura: los paquetes originales no se modificaron ni extrajeron.\n");
+        if(!inventoryRecords.isEmpty()){
+            out.append("@@SAMM_INV_COUNT@@").append(inventoryRecords.size()).append("\n");
+            for(String record:inventoryRecords)out.append("@@SAMM_INV@@").append(record).append("\n");
+        }
         return out.toString();
+    }
+
+    private static String inventoryContainer(String path){
+        switch(path){
+            case "anim/anim.img": return "anim/anim.img";
+            case "anim/cuts.img": return "anim/cuts.img";
+            case "texdb/gta3.img": return "texdb/gta3.img";
+            case "texdb/gta_int.img": return "texdb/gta_int.img";
+            case "texdb/player.img": return "texdb/player.img";
+            case "texdb/cutscene.img": return "texdb/cutscene.img";
+            default: return "";
+        }
     }
 
     static void writeProbe(Path root,StringBuilder out){
