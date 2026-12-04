@@ -139,6 +139,9 @@ final class TexdbTxdImporter {
                     addedBytes += listing.length * (long)variants.size();
                     if (addedBytes > MAX_ADDED_BYTES)
                         throw new IOException("Las texturas convertidas superarían 1 GiB. Reduce el tamaño del modpack.");
+                    manifest.set(index, new ManifestEntry(canonicalName,
+                        updateManifestLine(manifest.get(index).line, canonicalName, texture),
+                        manifest.get(index).lineIndex, false));
                     for (VariantState variant : variants) {
                         long offset = variant.dat.length();
                         if (offset > Integer.MAX_VALUE || offset + listing.length > MAX_CACHE_FILE_BYTES)
@@ -146,11 +149,9 @@ final class TexdbTxdImporter {
                         variant.dat.seek(offset);
                         variant.dat.write(listing);
                         variant.offsets.set(index, (int)offset);
-                        if (variant.tmbRecords != null) updateThumbnail(variant, canonicalName, texture);
+                        if (variant.tmbRecords != null)
+                            updateThumbnail(variant, canonicalName, texture, manifest, index);
                     }
-                    manifest.set(index, new ManifestEntry(canonicalName,
-                        updateManifestLine(manifest.get(index).line, canonicalName, texture),
-                        manifest.get(index).lineIndex, false));
                     importedTextures++;
                 }
             }
@@ -474,16 +475,25 @@ final class TexdbTxdImporter {
         return record.toByteArray();
     }
 
-    private static void updateThumbnail(VariantState variant, String name, PreparedTexture texture) {
+    private static void updateThumbnail(VariantState variant, String name, PreparedTexture texture,
+            List<ManifestEntry> manifest, int manifestIndex) {
         if (variant.tmbRecords == null || variant.tmbIndex == null) return;
         String key = name.toLowerCase(Locale.ROOT);
         byte[] record = buildThumbnail(name, texture);
-        Integer index = variant.tmbIndex.get(key);
-        if (index == null) {
-            variant.tmbIndex.put(key, variant.tmbRecords.size());
-            variant.tmbRecords.add(record);
-        } else {
-            variant.tmbRecords.set(index, record);
+        Integer existing = variant.tmbIndex.get(key);
+        if (existing != null) {
+            variant.tmbRecords.set(existing, record);
+            return;
+        }
+        int insertAt = 0;
+        for (int i = 0; i < manifestIndex; i++)
+            if (!manifest.get(i).affiliate) insertAt++;
+        variant.tmbRecords.add(insertAt, record);
+        variant.tmbIndex.clear();
+        int thumbIndex = 0;
+        for (ManifestEntry entry : manifest) {
+            if (!entry.affiliate)
+                variant.tmbIndex.putIfAbsent(entry.name.toLowerCase(Locale.ROOT), thumbIndex++);
         }
     }
 
