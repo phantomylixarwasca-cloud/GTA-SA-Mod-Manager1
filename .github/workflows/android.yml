@@ -1,7 +1,7 @@
 name: Android APK
 on:
   push:
-    branches: [main, feature/direct-storage-0.3.8, feature/0.3.9-diagnostics-modloader, feature/modpack-modules-savegames-0.4.0, feature/savegame-discovery-0.4.1, feature/savegame-manager-0.4.2, feature/automatic-mod-installer-0.5.0, feature/img-resource-installer-0.6.0, feature/img-add-new-resources-0.7.0, feature/img-add-new-resources-0.7.1, feature/texdb-txd-import-0.7.4]
+    branches: [main, feature/direct-storage-0.3.8, feature/0.3.9-diagnostics-modloader, feature/modpack-modules-savegames-0.4.0, feature/savegame-discovery-0.4.1, feature/savegame-manager-0.4.2, feature/automatic-mod-installer-0.5.0, feature/img-resource-installer-0.6.0, feature/img-add-new-resources-0.7.0, feature/img-add-new-resources-0.7.1, feature/texdb-txd-import-0.7.2]
   workflow_dispatch:
 permissions:
   actions: read
