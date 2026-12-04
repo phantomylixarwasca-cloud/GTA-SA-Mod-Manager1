@@ -80,6 +80,36 @@ public class TexdbTxdImporterTest {
         return chunk(0x16, rootPayload.toByteArray());
     }
 
+    static byte[] dxtTxd(String name, long fourcc, byte[] data) throws Exception {
+        ByteArrayOutputStream nativeStruct = new ByteArrayOutputStream();
+        u32(nativeStruct, 9);
+        u32(nativeStruct, 0x1102);
+        fixedName(nativeStruct, name, 32);
+        fixedName(nativeStruct, "", 32);
+        u32(nativeStruct, 0x0500);
+        u32(nativeStruct, fourcc);
+        u16(nativeStruct, 4);
+        u16(nativeStruct, 4);
+        nativeStruct.write(32);
+        nativeStruct.write(1);
+        nativeStruct.write(4);
+        nativeStruct.write(8); // D3D9 DXT flag
+        u32(nativeStruct, data.length);
+        nativeStruct.write(data);
+
+        ByteArrayOutputStream nativePayload = new ByteArrayOutputStream();
+        nativePayload.write(chunk(1, nativeStruct.toByteArray()));
+        nativePayload.write(chunk(3, new byte[0]));
+        ByteArrayOutputStream rootStruct = new ByteArrayOutputStream();
+        u16(rootStruct, 1);
+        u16(rootStruct, 0);
+        ByteArrayOutputStream rootPayload = new ByteArrayOutputStream();
+        rootPayload.write(chunk(1, rootStruct.toByteArray()));
+        rootPayload.write(chunk(0x15, nativePayload.toByteArray()));
+        rootPayload.write(chunk(3, new byte[0]));
+        return chunk(0x16, rootPayload.toByteArray());
+    }
+
     static int hashName(String name) {
         long hash = 0;
         for (byte value : name.getBytes(StandardCharsets.UTF_8)) {
@@ -162,6 +192,24 @@ public class TexdbTxdImporterTest {
             check(texture.name.equals("new_tex") && texture.width == 2 && texture.height == 2,
                 "TXD name and dimensions are preserved");
             check(texture.argb[0] == 0xFF010203, "BGRA source pixels are converted to ARGB correctly");
+
+            byte[] colorBlock = new byte[]{0, (byte)0xF8, (byte)0xE0, 0x07, 0, 0, 0, 0};
+            RenderWareTxdDecoder.Texture dxt1 = RenderWareTxdDecoder.parse(
+                dxtTxd("dxt_one", 0x31545844L, colorBlock)).get(0);
+            check(dxt1.argb[0] == 0xFFFF0000, "DXT1 blocks decode to the correct red pixel");
+            byte[] dxt3Data = new byte[16];
+            Arrays.fill(dxt3Data, 0, 8, (byte)0xFF);
+            System.arraycopy(colorBlock, 0, dxt3Data, 8, 8);
+            RenderWareTxdDecoder.Texture dxt3 = RenderWareTxdDecoder.parse(
+                dxtTxd("dxt_three", 0x33545844L, dxt3Data)).get(0);
+            check(dxt3.argb[0] == 0xFFFF0000, "DXT3 color and alpha blocks decode");
+            byte[] dxt5Data = new byte[16];
+            dxt5Data[0] = (byte)255;
+            dxt5Data[1] = 0;
+            System.arraycopy(colorBlock, 0, dxt5Data, 8, 8);
+            RenderWareTxdDecoder.Texture dxt5 = RenderWareTxdDecoder.parse(
+                dxtTxd("dxt_five", 0x35545844L, dxt5Data)).get(0);
+            check(dxt5.argb[0] == 0xFFFF0000, "DXT5 color and interpolated alpha blocks decode");
 
             File obbRoot = new File(root, "obb");
             check(obbRoot.mkdirs(), "OBB temp folder created");
