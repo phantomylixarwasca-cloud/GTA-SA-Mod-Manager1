@@ -89,7 +89,7 @@ final class RenderWareTxdDecoder {
         Chunk inner = chunk(b, nativeChunk.payload, nativeChunk.end);
         if (inner.type != CHUNK_STRUCT) throw new IOException("TEXTURE_NATIVE sin STRUCT.");
         int p = inner.payload;
-        require(p, 104, inner.end, "Cabecera de textura incompleta.");
+        require(p, 92, inner.end, "Cabecera de textura incompleta.");
         long platform = u32(b, p); p += 4;
         if (platform != PLATFORM_D3D8 && platform != PLATFORM_D3D9) {
             return null;
