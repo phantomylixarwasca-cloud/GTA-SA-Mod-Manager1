@@ -90,8 +90,8 @@ final class TexdbTxdImporter {
         for (int i = 0; i < manifest.size(); i++) {
             ManifestEntry entry = manifest.get(i);
             String key = entry.name.toLowerCase(Locale.ROOT);
-            if (!entry.affiliate) nameIndex.putIfAbsent(key, i);
-            else affiliateCount++;
+            nameIndex.putIfAbsent(key, i);
+            if (entry.affiliate) affiliateCount++;
             int hash = hashName(entry.name);
             String previous = hashOwners.putIfAbsent(hash, entry.name);
             if (previous != null && !previous.equals(entry.name)) {
@@ -170,7 +170,7 @@ final class TexdbTxdImporter {
                 variant.dat.close();
                 File outputToc = new File(outputDir, cacheName + "." + variant.variant + ".toc");
                 writeToc(outputToc, variant.datFile.length(), variant.offsets);
-                validateVariant(outputManifest, outputManifest, variant.datFile, outputToc, manifest);
+                validateVariant(variant.datFile, outputToc, manifest);
                 outputs.add(new Output("texdb/" + variant.datFile.getName(), variant.datFile));
                 outputs.add(new Output("texdb/" + outputToc.getName(), outputToc));
                 if (variant.tmbRecords != null) {
@@ -366,6 +366,7 @@ final class TexdbTxdImporter {
         line = setProperty(line, "png", hex8(crc));
         line = setProperty(line, "img", hex8(crc));
         line = removeProperty(line, "format");
+        line = removeProperty(line, "affiliate");
         line = removeProperty(line, "alphamode");
         if (texture.hasAlpha) line = appendProperty(line, "alphamode=2");
         if (!hasProperty(line, "streammode")) line = appendProperty(line, "streammode=1");
@@ -513,8 +514,8 @@ final class TexdbTxdImporter {
         Files.write(output.toPath(), bytes.toByteArray());
     }
 
-    private static void validateVariant(File manifestFile, File unused, File datFile,
-            File tocFile, List<ManifestEntry> manifest) throws IOException {
+    private static void validateVariant(File datFile, File tocFile,
+            List<ManifestEntry> manifest) throws IOException {
         byte[] toc = Files.readAllBytes(tocFile.toPath());
         if (toc.length != 4 + manifest.size() * 4 || u32(toc, 0) != datFile.length())
             throw new IOException("La caché reconstruida no superó la validación TOC/DAT.");
