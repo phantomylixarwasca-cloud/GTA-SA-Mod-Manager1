@@ -74,6 +74,7 @@ final class ModPackInstaller {
             ModPackInstallPlan.Result plan=ModPackInstallPlan.build(entries,selectedModules,obbInventory);
             List<StagedItem> staged=extractZip(source,plan,stage);
             staged=patchImgResources(staged,stage,obbRoot);
+            staged=patchTexdbResources(staged,stage,obbRoot);
             validateStaged(staged);
             success=true;
             return new Prepared(plan,stage,staged);
@@ -142,6 +143,7 @@ final class ModPackInstaller {
                 staged.add(new StagedItem(item,destination));
             }
             staged=patchImgResources(staged,stage,obbRoot);
+            staged=patchTexdbResources(staged,stage,obbRoot);
             validateStaged(staged);
             success=true;
             return new Prepared(plan,stage,staged);
@@ -171,6 +173,30 @@ final class ModPackInstaller {
         return result;
     }
 
+    private static List<StagedItem> patchTexdbResources(List<StagedItem> staged,File stage,File obbRoot)throws IOException{
+        Map<String,List<TexdbTxdImporter.Source>> grouped=new LinkedHashMap<>();
+        List<StagedItem> result=new ArrayList<>();
+        for(StagedItem item:staged){
+            if(!"TEXDB_IMPORT".equals(item.item.kind)){result.add(item);continue;}
+            if(obbRoot==null)throw new IOException("No se indicó la carpeta OBB para importar texturas a TEXDB.");
+            String cacheName=item.item.targetPath.substring(ModPackInstallPlan.TEXDB_IMPORT_PREFIX.length());
+            grouped.computeIfAbsent(cacheName,k->new ArrayList<>()).add(
+                new TexdbTxdImporter.Source(item.item.archivePath,item.stagedFile));
+        }
+        for(Map.Entry<String,List<TexdbTxdImporter.Source>> group:grouped.entrySet()){
+            List<TexdbTxdImporter.Output> outputs=TexdbTxdImporter.patchFromObb(
+                obbRoot,group.getKey(),group.getValue(),stage);
+            for(TexdbTxdImporter.Output output:outputs){
+                if(output==null||output.file==null||!output.file.isFile()||
+                    output.targetPath==null||!output.targetPath.startsWith("texdb/"))
+                    throw new IOException("La conversión TEXDB produjo una salida inválida.");
+                ModPackInstallPlan.InstallItem generated=new ModPackInstallPlan.InstallItem(
+                    "TEXDB reconstruido: "+output.targetPath,output.targetPath,"main","TEXDB_REPLACEMENT",output.file.length());
+                result.add(new StagedItem(generated,output.file));
+            }
+        }
+        return result;
+    }
     private static List<ModPackInstallPlan.ArchiveEntry> scanZip(StreamSource source)throws IOException{
         List<ModPackInstallPlan.ArchiveEntry> entries=new ArrayList<>();
         Set<String> names=new HashSet<>();
