@@ -230,6 +230,15 @@ public class TexdbTxdImporterTest {
             Files.write(source.toPath(), txdBytes);
             File stage = new File(root, "stage");
             check(stage.mkdirs(), "stage folder created");
+            TexdbTxdImporter.ensureAvailableSpace(stage, 1L, "gta3");
+            boolean rejectsImpossibleCapacity = false;
+            try {
+                TexdbTxdImporter.ensureAvailableSpace(stage, Long.MAX_VALUE, "gta3");
+            } catch (java.io.IOException expected) {
+                rejectsImpossibleCapacity = expected.getMessage().contains("Espacio de almacenamiento insuficiente");
+            }
+            check(rejectsImpossibleCapacity,
+                "TEXDB import capacity follows real free storage instead of a fixed 1 GiB budget");
             List<TexdbTxdImporter.Output> outputs = TexdbTxdImporter.patchFromObb(
                 obbRoot, "gta3", Arrays.asList(new TexdbTxdImporter.Source("Cars/new.txd", source)), stage);
 
