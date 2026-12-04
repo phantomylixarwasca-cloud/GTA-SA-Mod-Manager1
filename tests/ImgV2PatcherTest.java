@@ -71,29 +71,30 @@ public class ImgV2PatcherTest {
             File output=new File(dir,"patched.img");
             ImgV2Patcher.patchFile(base,Arrays.asList(
                 new ImgV2Patcher.Replacement("model.dff",newDff),
-                new ImgV2Patcher.Replacement("texture.txd",newTxd),
                 new ImgV2Patcher.Replacement("ped.ifp",newIfp),
                 new ImgV2Patcher.Replacement("newcar.dff",addedDff),
-                new ImgV2Patcher.Replacement("newcar.txd",addedTxd),
                 new ImgV2Patcher.Replacement("run.ifp",addedIfp)
             ),output);
             String report;
             try(InputStream in=new FileInputStream(output)){report=ImgV2Inspector.inspect(in,output.length(),0);}
             check(report.contains("IMG VER2 válido")&&report.contains("rangos inválidos: 0"),"rebuilt IMG passes directory validation");
             check(Arrays.equals(readEntryPrefix(output,"model.dff"),Arrays.copyOf(rw(0x10),4)),"DFF replacement is present");
-            check(Arrays.equals(readEntryPrefix(output,"texture.txd"),Arrays.copyOf(rw(0x16),4)),"TXD replacement is present");
+            check(Arrays.equals(readEntryPrefix(output,"texture.txd"),Arrays.copyOf(rw(0x16),4)),"untouched base TXD entry is preserved");
             check(Arrays.equals(readEntryPrefix(output,"ped.ifp"),Arrays.copyOf(ifp("ANP3"),4)),"IFP replacement is present");
             check(output.length()>base.length(),"rebuilt IMG includes added resources and complete sectors");
             Set<String> names;
             try(InputStream in=new FileInputStream(output)){names=ImgV2Inspector.readResourceNames(in,output.length());}
             check(names.contains("model.dff")&&names.contains("texture.txd")&&names.contains("ped.ifp"),
                 "rebuilt IMG directory still exposes all original resource names");
-            check(names.contains("newcar.dff")&&names.contains("newcar.txd")&&names.contains("run.ifp"),
-                "new DFF TXD and IFP entries are added to the IMG directory");
+            check(names.contains("newcar.dff")&&!names.contains("newcar.txd")&&names.contains("run.ifp"),
+                "only DFF and IFP entries are added to the IMG directory");
             check(Arrays.equals(readEntryPrefix(output,"newcar.dff"),Arrays.copyOf(rw(0x10),4)),
                 "new DFF payload is present");
-            check(Arrays.equals(readEntryPrefix(output,"newcar.txd"),Arrays.copyOf(rw(0x16),4)),
-                "new TXD payload is present");
+            boolean txdRejected=false;
+            try{ImgV2Patcher.patchFile(base,Collections.singletonList(
+                new ImgV2Patcher.Replacement("newcar.txd",addedTxd)),new File(dir,"wrong-txd.img"));}
+            catch(IOException expected){txdRejected=true;}
+            check(txdRejected,"TXD dictionaries are rejected by IMG patching and must go through TEXDB");
             check(Arrays.equals(readEntryPrefix(output,"run.ifp"),Arrays.copyOf(ifp("ANPK"),4)),
                 "new IFP payload is present");
 
