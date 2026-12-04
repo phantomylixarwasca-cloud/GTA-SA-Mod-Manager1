@@ -8,6 +8,10 @@ Version 0.7.1 fixes destination inference for explicit mod-author folder names s
 
 The Android debug APK is built on standard public GitHub-hosted Linux runners; see Actions artifacts. Unofficial project; not affiliated with Rockstar Games.
 
+## 0.7.3 — TEXDB hash-collision fix
+
+The importer now allows distinct texture names to share the same 16-bit TEXDB hash. Each texture remains in its own manifest/TOC slot, and thumbnail records are paired by manifest order. This matches collisions already present in shipped game caches and prevents valid modpacks from being rejected during preparation.
+
 ## 0.7.2 — TXD dictionaries converted into mobile TEXDB
 
 TXD files are no longer inserted into gta3.img. The installer decodes supported RenderWare D3D8/D3D9 TXD textures (DXT1/DXT3/DXT5, BGRA/RGB and supported 16-bit/paletted formats), then imports the resulting pixels into the matching Android TEXDB cache (gta3, gta_int, player or cutscene). It updates the cache manifest and the available .dat/.toc variants, plus valid .tmb thumbnail tables. The original OBB and original cache files remain untouched; generated cache files are installed through CLEO Android file-swap and existing destinations are backed up.
