@@ -58,7 +58,7 @@ final class ModPackInstallPlan {
                 "\nRecursos gráficos sin destino seguro: "+unmappedImgResources+
                 (unmappedSamples.isEmpty()?"":"\nEjemplos sin destino: "+String.join(" · ",unmappedSamples))+
                 "\nContenedores IMG que se reconstruirán: "+imgContainerCount+
-                "\nArchivos de caché TEXDB generados: "+texdbImportFiles+
+                "\nArchivos TXD que se convertirán a TEXDB: "+texdbImportFiles+
                 "\nSustituciones directas TEXDB: "+fileSwapFiles+
                 "\nOtros archivos seleccionados omitidos: "+skippedSelected+
                 "\nTamaño de recursos del modpack: "+totalBytes+" bytes";
@@ -134,7 +134,6 @@ final class ModPackInstallPlan {
                 String lowerLeaf=ModClassifier.leaf(normalized).toLowerCase(Locale.ROOT);
                 String container=target.substring(IMG_RESOURCE_PREFIX.length());
                 if(lowerLeaf.endsWith(".dff"))dffs++;
-                else if(lowerLeaf.endsWith(".txd"))txds++;
                 else if(lowerLeaf.endsWith(".ifp"))ifps++;
                 if(inventoryContains(container,lowerLeaf,inventory))replacements++;
                 else additions++;
@@ -293,7 +292,7 @@ final class ModPackInstallPlan {
 
     private static boolean safeTxdName(String name){
         if(name==null||name.isEmpty()||name.equals(".")||name.equals("..")||
-            name.indexOf('/')>=0||name.indexOf('\\\\')>=0||name.indexOf(':')>=0)return false;
+            name.indexOf('/')>=0||name.indexOf('\\')>=0||name.indexOf(':')>=0)return false;
         for(int i=0;i<name.length();i++)if(Character.isISOControl(name.charAt(i)))return false;
         return name.getBytes(java.nio.charset.StandardCharsets.UTF_8).length<=255;
     }
