@@ -216,10 +216,14 @@ public class TexdbTxdImporterTest {
             byte[] baseDat = baseListing("des_powerlines");
             try (ZipOutputStream zip = new ZipOutputStream(new FileOutputStream(new File(obbRoot, "main.test.obb")))) {
                 zipEntry(zip, "assets/texdb/gta3.txt",
-                    "\"des_powerlines\" width=1 height=1 png=00000000 img=00000000 streammode=1\n".getBytes(StandardCharsets.UTF_8));
-                zipEntry(zip, "assets/texdb/gta3.dxt.dat", baseDat);
-                zipEntry(zip, "assets/texdb/gta3.dxt.toc", toc(baseDat.length, 0));
-                zipEntry(zip, "assets/texdb/gta3.dxt.tmb", thumbnail("des_powerlines"));
+                    "\\"des_powerlines\\" width=1 height=1 png=00000000 img=00000000 streammode=1\\n".getBytes(StandardCharsets.UTF_8));
+                // A normal Android OBB can carry three independent GPU variants.
+                // Each receives the same manifest-indexed texture update.
+                for (String variant : Arrays.asList("dxt", "etc", "pvr")) {
+                    zipEntry(zip, "assets/texdb/gta3." + variant + ".dat", baseDat);
+                    zipEntry(zip, "assets/texdb/gta3." + variant + ".toc", toc(baseDat.length, 0));
+                    zipEntry(zip, "assets/texdb/gta3." + variant + ".tmb", thumbnail("des_powerlines"));
+                }
             }
 
             File source = new File(root, "new.txd");
@@ -235,6 +239,12 @@ public class TexdbTxdImporterTest {
             File tmb = find(outputs, "texdb/gta3.dxt.tmb");
             check(manifest != null && dat != null && index != null && tmb != null,
                 "TEXDB manifest, DAT, TOC and thumbnail outputs are produced");
+            for (String variant : Arrays.asList("dxt", "etc", "pvr")) {
+                check(find(outputs, "texdb/gta3." + variant + ".dat") != null &&
+                    find(outputs, "texdb/gta3." + variant + ".toc") != null &&
+                    find(outputs, "texdb/gta3." + variant + ".tmb") != null,
+                    variant + " GPU cache variant is preserved and updated");
+            }
             String text = new String(read(manifest), StandardCharsets.UTF_8);
             check(hashName("des_powerlines") == hashName("SERGIO_&_YUKI_4"),
                 "fixture names intentionally collide at 16 bits");
