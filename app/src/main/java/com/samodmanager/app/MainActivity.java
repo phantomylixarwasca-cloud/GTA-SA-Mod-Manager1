@@ -67,7 +67,7 @@ public class MainActivity extends Activity {
             v.setPadding(dp(20)+bars.left,dp(28)+bars.top,dp(20)+bars.right,dp(28)+bars.bottom); return i;
         });
         sc.addView(root); setContentView(sc);
-        add(root,text("SA / MOD TOOLS     •     0.6.0",13,ACCENT));
+        add(root,text("SA / MOD TOOLS     •     "+appVersion(),13,ACCENT));
         add(root,title("SA Mod Manager",32));
         add(root,text("Análisis ZIP/RAR, selección de módulos e instalación reversible de recursos compatibles.",16,MUTED));
         LinearLayout game=panel(); add(game,title("GTA San Andreas clásico",20));
@@ -489,6 +489,15 @@ public class MainActivity extends Activity {
             .setNeutralButton("Copiar diagnóstico",(d,w)->copyToClipboard("Diagnóstico SA Mod Manager",report)).setPositiveButton("Cerrar",null).show();
     }
     @Override protected void onDestroy(){if(access!=null)access.close();super.onDestroy();}
+    private String appVersion() {
+        try {
+            PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            return info.versionName == null ? "desconocida" : info.versionName;
+        } catch (Exception e) {
+            return "desconocida";
+        }
+    }
+
     private void refreshGame(){
         try {PackageInfo p=getPackageManager().getPackageInfo(GAME,0);
             status.setText("Detectado • versión "+p.versionName);
