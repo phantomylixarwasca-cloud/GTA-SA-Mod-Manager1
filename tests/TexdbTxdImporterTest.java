@@ -216,7 +216,7 @@ public class TexdbTxdImporterTest {
             byte[] baseDat = baseListing("des_powerlines");
             try (ZipOutputStream zip = new ZipOutputStream(new FileOutputStream(new File(obbRoot, "main.test.obb")))) {
                 zipEntry(zip, "assets/texdb/gta3.txt",
-                    "\\"des_powerlines\\" width=1 height=1 png=00000000 img=00000000 streammode=1\\n".getBytes(StandardCharsets.UTF_8));
+                    "\"des_powerlines\" width=1 height=1 png=00000000 img=00000000 streammode=1\n".getBytes(StandardCharsets.UTF_8));
                 // A normal Android OBB can carry three independent GPU variants.
                 // Each receives the same manifest-indexed texture update.
                 for (String variant : Arrays.asList("dxt", "etc", "pvr")) {
