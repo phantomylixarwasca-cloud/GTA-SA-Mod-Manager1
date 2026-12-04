@@ -56,7 +56,6 @@ final class TexdbTxdImporter {
     }
 
     private static final long MAX_CACHE_FILE_BYTES = 2147483647L;
-    private static final long MAX_ADDED_BYTES_PER_VARIANT = 1073741824L;
     private static final int MAX_TEXTURE_DIMENSION = 2048;
     private static final int TEX_RGBA32 = 0x1401;
     private static final int MAX_TEXTURES = 100000;
@@ -100,7 +99,6 @@ final class TexdbTxdImporter {
         boolean hasDxt = false;
         for (VariantState variant : variants) if ("dxt".equalsIgnoreCase(variant.variant)) hasDxt = true;
 
-        long addedBytes = 0;
         int importedTextures = 0;
         try {
             for (Source source : sources) {
@@ -127,21 +125,23 @@ final class TexdbTxdImporter {
                     }
 
                     byte[] listing = buildListing(canonicalName, texture);
-                    // Each GPU variant (.dxt/.etc/.pvr) is a separate DAT file.
-                    // The same listing is written once to each file, so enforce the
-                    // safety budget per variant rather than multiplying by the number
-                    // of variants and rejecting otherwise-valid multi-GPU caches.
-                    addedBytes += listing.length;
-                    if (addedBytes > MAX_ADDED_BYTES_PER_VARIANT)
-                        throw new IOException("La caché " + cacheName +
-                            " superaría 1 GiB de texturas añadidas por variante. No se modificó GTA SA.");
+                    // There is no arbitrary 1 GiB import budget. Capacity is governed
+                    // by actual free storage and the signed 32-bit offsets in the
+                    // mobile TEXDB TOC (maximum DAT size: 2 GiB per GPU variant).
+                    for (VariantState variant : variants) {
+                        long offset = variant.dat.length();
+                        if (offset > Integer.MAX_VALUE || offset + listing.length > MAX_CACHE_FILE_BYTES)
+                            throw new IOException("La caché " + cacheName + "." + variant.variant +
+                                ".dat alcanzaría el límite del formato TEXDB: 2 GiB por variante.");
+                    }
+                    long dataBytes = multiplyBytes(listing.length, variants.size(),
+                        "calcular el espacio para las variantes TEXDB");
+                    ensureAvailableSpace(stageRoot, dataBytes, cacheName);
                     manifest.set(index, new ManifestEntry(canonicalName,
                         updateManifestLine(manifest.get(index).line, canonicalName, texture),
                         manifest.get(index).lineIndex, false));
                     for (VariantState variant : variants) {
                         long offset = variant.dat.length();
-                        if (offset > Integer.MAX_VALUE || offset + listing.length > MAX_CACHE_FILE_BYTES)
-                            throw new IOException("La caché " + cacheName + "." + variant.variant + ".dat superaría el límite de 2 GiB.");
                         variant.dat.seek(offset);
                         variant.dat.write(listing);
                         variant.offsets.set(index, (int)offset);
@@ -157,6 +157,10 @@ final class TexdbTxdImporter {
                 // A DXT cache is preferred by Adreno devices such as the user's S23 Ultra.
             }
 
+            // Reserve space for the final manifest, TOCs and optional thumbnails.
+            // Their sizes are known now; DAT payloads were checked incrementally above.
+            ensureAvailableSpace(stageRoot,
+                estimateMetadataBytes(originalLines, manifest, variants), cacheName);
             File outputManifest = new File(outputDir, cacheName + ".txt");
             writeManifest(outputManifest, originalLines, manifest);
             List<Output> outputs = new ArrayList<>();
@@ -237,6 +241,62 @@ final class TexdbTxdImporter {
         if (!new File(destination, txtName).isFile()) throw new IOException("No se pudo extraer " + txtName + ".");
     }
 
+    static void ensureAvailableSpace(File directory, long requiredBytes, String cacheName) throws IOException {
+        if (directory == null || !directory.isDirectory())
+            throw new IOException("No está disponible la carpeta temporal para preparar " + cacheName + ".");
+        if (requiredBytes < 0)
+            throw new IOException("El tamaño requerido para " + cacheName + " no es válido.");
+        long availableBytes = directory.getUsableSpace();
+        if (availableBytes < requiredBytes)
+            throw new IOException("Espacio de almacenamiento insuficiente para preparar " + cacheName +
+                ". Se necesitan " + formatBytes(requiredBytes) + " y quedan " +
+                formatBytes(availableBytes) + ". Libera espacio y vuelve a intentarlo. GTA SA no se modificó.");
+    }
+
+    private static long multiplyBytes(long a, long b, String operation) throws IOException {
+        if (a < 0 || b < 0 || (a != 0 && b > Long.MAX_VALUE / a))
+            throw new IOException("El tamaño es demasiado grande al " + operation + ".");
+        return a * b;
+    }
+
+    private static long addBytes(long a, long b) throws IOException {
+        if (a < 0 || b < 0 || a > Long.MAX_VALUE - b)
+            throw new IOException("El tamaño total de la caché TEXDB no es representable.");
+        return a + b;
+    }
+
+    private static String formatBytes(long bytes) {
+        if (bytes >= 1073741824L)
+            return String.format(Locale.ROOT, "%.2f GiB", bytes / 1073741824.0);
+        if (bytes >= 1048576L)
+            return String.format(Locale.ROOT, "%.2f MiB", bytes / 1048576.0);
+        if (bytes >= 1024L)
+            return String.format(Locale.ROOT, "%.2f KiB", bytes / 1024.0);
+        return bytes + " bytes";
+    }
+
+    private static long estimateMetadataBytes(List<String> originalLines,
+            List<ManifestEntry> manifest, List<VariantState> variants) throws IOException {
+        Map<Integer, String> replacements = new HashMap<>();
+        long total = 0;
+        for (ManifestEntry entry : manifest)
+            if (entry.lineIndex >= 0) replacements.put(entry.lineIndex, entry.line);
+        for (int i = 0; i < originalLines.size(); i++) {
+            String line = replacements.containsKey(i) ? replacements.get(i) : originalLines.get(i);
+            total = addBytes(total, line.getBytes(StandardCharsets.UTF_8).length + 1L);
+        }
+        for (ManifestEntry entry : manifest)
+            if (entry.lineIndex < 0)
+                total = addBytes(total, entry.line.getBytes(StandardCharsets.UTF_8).length + 1L);
+        for (VariantState variant : variants) {
+            total = addBytes(total, 4L + (long)variant.offsets.size() * 4L);
+            if (variant.tmbRecords != null)
+                for (byte[] record : variant.tmbRecords)
+                    total = addBytes(total, record.length);
+        }
+        return total;
+    }
+
     private static boolean isCacheSidecar(String leaf, String cacheName) {
         String prefix = cacheName.toLowerCase(Locale.ROOT) + ".";
         if (!leaf.startsWith(prefix)) return false;
@@ -289,6 +349,7 @@ final class TexdbTxdImporter {
                 }
             }
             File outputDat = new File(outputDir, datFile.getName());
+            ensureAvailableSpace(outputDir, datFile.length(), cacheName);
             Files.copy(datFile.toPath(), outputDat.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             RandomAccessFile outputRandom = new RandomAccessFile(outputDat, "rw");
             VariantState state = new VariantState(variant, outputDat, outputRandom, offsets);
