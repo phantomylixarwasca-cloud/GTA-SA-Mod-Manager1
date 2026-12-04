@@ -256,6 +256,8 @@ final class ImgV2Patcher {
         String lower=name.toLowerCase(Locale.ROOT);
         byte[] prefix=new byte[24];int count;
         try(InputStream in=new FileInputStream(file)){count=in.read(prefix);}
+        if(lower.endsWith(".txd"))
+            throw new IOException("Un TXD no se inserta en IMG: debe convertirse a la caché TEXDB móvil.");
         if(lower.endsWith(".dff")){
             if(!ModPackageAnalyzer.validDff(new ModPackageAnalyzer.Asset(name,file.length(),prefix)))
                 throw new IOException("DFF inválido o cabecera RenderWare no reconocida: "+name);
