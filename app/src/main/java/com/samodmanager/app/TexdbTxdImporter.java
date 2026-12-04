@@ -88,7 +88,7 @@ final class TexdbTxdImporter {
         for (int i = 0; i < manifest.size(); i++) {
             ManifestEntry entry = manifest.get(i);
             String key = entry.name.toLowerCase(Locale.ROOT);
-            nameIndex.putIfAbsent(key, i);
+            if (!entry.affiliate) nameIndex.putIfAbsent(key, i);
         }
         // TEXDB stores a 16-bit name hash but indexes payloads by manifest/TOC
         // position. Different names can legitimately share a hash (the shipped
