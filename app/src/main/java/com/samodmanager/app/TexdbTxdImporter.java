@@ -304,13 +304,20 @@ final class TexdbTxdImporter {
                     if (records.size() == nonAffiliates) {
                         state.tmbRecords = records;
                         state.tmbIndex = new HashMap<>();
-                        for (int i = 0; i < records.size(); i++) {
-                            int hash = u16(records.get(i), 0);
-                            if (state.tmbIndex.put(hash, i) != null) {
-                                state.tmbRecords = null;
-                                state.tmbIndex = null;
+                        int thumbIndex = 0;
+                        boolean validThumbOrder = true;
+                        for (ManifestEntry manifestEntry : manifest) {
+                            if (manifestEntry.affiliate) continue;
+                            if (thumbIndex >= records.size() ||
+                                u16(records.get(thumbIndex), 0) != hashName(manifestEntry.name)) {
+                                validThumbOrder = false;
                                 break;
                             }
+                            state.tmbIndex.put(manifestEntry.name.toLowerCase(Locale.ROOT), thumbIndex++);
+                        }
+                        if (!validThumbOrder) {
+                            state.tmbRecords = null;
+                            state.tmbIndex = null;
                         }
                     }
                 }
@@ -469,11 +476,11 @@ final class TexdbTxdImporter {
 
     private static void updateThumbnail(VariantState variant, String name, PreparedTexture texture) {
         if (variant.tmbRecords == null || variant.tmbIndex == null) return;
-        int hash = hashName(name);
+        String key = name.toLowerCase(Locale.ROOT);
         byte[] record = buildThumbnail(name, texture);
-        Integer index = variant.tmbIndex.get(hash);
+        Integer index = variant.tmbIndex.get(key);
         if (index == null) {
-            variant.tmbIndex.put(hash, variant.tmbRecords.size());
+            variant.tmbIndex.put(key, variant.tmbRecords.size());
             variant.tmbRecords.add(record);
         } else {
             variant.tmbRecords.set(index, record);
@@ -684,7 +691,7 @@ final class TexdbTxdImporter {
         final RandomAccessFile dat;
         final List<Integer> offsets;
         List<byte[]> tmbRecords;
-        Map<Integer, Integer> tmbIndex;
+        Map<String, Integer> tmbIndex;
         VariantState(String variant, File datFile, RandomAccessFile dat, List<Integer> offsets) {
             this.variant = variant;
             this.datFile = datFile;
