@@ -8,6 +8,12 @@ Version 0.7.1 fixes destination inference for explicit mod-author folder names s
 
 The Android debug APK is built on standard public GitHub-hosted Linux runners; see Actions artifacts. Unofficial project; not affiliated with Rockstar Games.
 
+## 0.7.4 — Per-GPU TEXDB size accounting
+
+The TXD importer now applies its 1 GiB conversion budget independently to each GPU cache variant (.dxt, .etc, .pvr). The same texture record is written once per variant, so multiplying the budget calculation by the number of variants incorrectly rejected otherwise-valid multi-variant modpacks. Each DAT file still retains its independent 2 GiB safety limit, and all available GPU variants are preserved.
+
+The CI debug APK is published as `SA-Mod-Manager-0.7.4-debug.apk`.
+
 ## 0.7.3 — TEXDB hash-collision fix
 
 The importer now allows distinct texture names to share the same 16-bit TEXDB hash. Each texture remains in its own manifest/TOC slot, and thumbnail records are paired by manifest order. This matches collisions already present in shipped game caches and prevents valid modpacks from being rejected during preparation.
