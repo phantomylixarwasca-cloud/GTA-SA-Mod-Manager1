@@ -587,7 +587,7 @@ public class MainActivity extends Activity {
         if(prepared.plan.files.isEmpty()){
             String message="No hay archivos compatibles para instalar con los módulos seleccionados.\n\n"+
                 prepared.plan.summary()+
-                "\n\nLos DFF/TXD sueltos requieren integración en IMG; las PNG requieren conversión TEXDB. No se copiarán a ciegas.";
+                "\n\nLos DFF/IFP requieren integración en IMG y los TXD requieren conversión a la caché TEXDB. No se copiarán a ciegas.";
             new AlertDialog.Builder(this).setTitle("Nada compatible para instalar").setMessage(message)
                 .setPositiveButton("Cerrar",(d,w)->prepared.cleanup()).show();
             return;
@@ -596,14 +596,23 @@ public class MainActivity extends Activity {
         boolean exists=java.nio.file.Files.isDirectory(target,java.nio.file.LinkOption.NOFOLLOW_LINKS);
         int graphicsCandidates=prepared.plan.dffCandidates+prepared.plan.txdCandidates+prepared.plan.ifpCandidates;
         String resourceNote;
-        if(prepared.plan.imgResourceFiles==0&&graphicsCandidates>0){
+        if(prepared.plan.imgResourceFiles==0&&prepared.plan.txdFiles==0&&graphicsCandidates>0){
             resourceNote="\n\nATENCIÓN: se detectaron "+graphicsCandidates+" recursos gráficos, pero ninguno tiene un contenedor IMG identificable. No se instalarán. Revisa que el paquete incluya carpetas reconocibles como Cars/Vehicles, Animations, Player o una ruta explícita gta3.img.";
-        }else if(prepared.plan.imgResourceFiles==0){
-            resourceNote="\n\nEl paquete no contiene DFF/TXD/IFP seleccionados para integrar en IMG.";
         }else{
-            resourceNote="\n\nSe reconstruirán "+prepared.plan.imgContainerCount+" contenedores IMG con "+prepared.plan.imgResourceFiles+
-                " recursos DFF/TXD/IFP: "+prepared.plan.knownReplacements+" coincidencias y "+
-                prepared.plan.plannedNewEntries+" nombres sin coincidencia en el inventario. Los IMG originales no se modificarán.";
+            resourceNote="";
+            if(prepared.plan.imgResourceFiles>0){
+                resourceNote+="\n\nSe reconstruirán "+prepared.plan.imgContainerCount+" contenedores IMG con "+
+                    prepared.plan.imgResourceFiles+" recursos DFF/IFP: "+prepared.plan.knownReplacements+
+                    " coincidencias y "+prepared.plan.plannedNewEntries+
+                    " nombres sin coincidencia en el inventario. Los IMG originales no se modificarán.";
+            }
+            if(prepared.plan.txdFiles>0){
+                resourceNote+="\n\nSe convertirán "+prepared.plan.txdFiles+
+                    " archivos TXD a texturas móviles TEXDB. Se reconstruirán las cachés del juego; no se insertarán TXD dentro de gta3.img.";
+            }
+            if(prepared.plan.imgResourceFiles==0&&prepared.plan.txdFiles==0){
+                resourceNote+="\n\nEl paquete no contiene DFF/IFP/TXD compatibles seleccionados.";
+            }
         }
         if(prepared.plan.inventoryEntries==0)
             resourceNote+="\nInventario OBB guardado: 0 entradas. La asignación se basa en las carpetas del modpack; el OBB original debe contener los IMG indicados.";
@@ -612,7 +621,7 @@ public class MainActivity extends Activity {
             (exists?"\nLa carpeta de destino ya existe.":"\nLa carpeta no existe; se creará al instalar.")+
             "\n\nREQUISITO: CLEO Android con soporte file-swap debe estar instalado y activo. Esta operación no instala la biblioteca CLEO. Los scripts se copian por extensión y ubicación; no se validan sus opcodes ni dependencias."+
             resourceNote+
-            "\n\nLos DFF/TXD/IFP asignados se integran en copias reconstruidas de los IMG originales. Los OBB y IMG originales permanecen intactos."+
+            "\n\nLos DFF/IFP se integran en copias reconstruidas de los IMG. Los TXD se convierten y se importan en TEXDB. Los OBB y archivos originales permanecen intactos."+
             "\nLos PNG/DDS fuente todavía requieren conversión y se mantienen fuera de esta instalación."+
             "\n\nSe hará copia de seguridad de cada archivo que vaya a reemplazarse. Cierra GTA San Andreas antes de continuar.";
         new AlertDialog.Builder(this).setTitle("Confirmar instalación automática").setMessage(message)
