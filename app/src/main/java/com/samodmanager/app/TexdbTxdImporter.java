@@ -85,19 +85,15 @@ final class TexdbTxdImporter {
             throw new IOException("El manifiesto TEXDB " + cacheName + " está vacío o supera el límite de entradas.");
 
         Map<String, Integer> nameIndex = new LinkedHashMap<>();
-        Map<Integer, String> hashOwners = new HashMap<>();
-        int affiliateCount = 0;
         for (int i = 0; i < manifest.size(); i++) {
             ManifestEntry entry = manifest.get(i);
             String key = entry.name.toLowerCase(Locale.ROOT);
             nameIndex.putIfAbsent(key, i);
-            if (entry.affiliate) affiliateCount++;
-            int hash = hashName(entry.name);
-            String previous = hashOwners.putIfAbsent(hash, entry.name);
-            if (previous != null && !previous.equals(entry.name)) {
-                // Existing collisions are tolerated until a mod tries to use the hash.
-            }
         }
+        // TEXDB stores a 16-bit name hash but indexes payloads by manifest/TOC
+        // position. Different names can legitimately share a hash (the shipped
+        // game cache contains such pairs), so never reject an import on hash
+        // collision. Keep each name's own manifest slot and TOC offset.
 
         List<VariantState> variants = loadVariants(baseDir, outputDir, cacheName, manifest);
         if (variants.isEmpty()) throw new IOException("No se encontró una pareja .dat/.toc válida para " + cacheName + ".");
@@ -120,15 +116,10 @@ final class TexdbTxdImporter {
                     if (existingIndex == null) {
                         if (manifest.size() >= MAX_TEXTURES) throw new IOException("La caché TEXDB superaría " + MAX_TEXTURES + " entradas.");
                         canonicalName = texture.name;
-                        int hash = hashName(canonicalName);
-                        String collision = hashOwners.get(hash);
-                        if (collision != null && !collision.equals(canonicalName))
-                            throw new IOException("Colisión de hash TEXDB entre '" + collision + "' y '" + canonicalName + "'. No se modificó la caché.");
                         index = manifest.size();
                         ManifestEntry added = new ManifestEntry(canonicalName, makeManifestLine(canonicalName, texture), -1, false);
                         manifest.add(added);
                         nameIndex.put(key, index);
-                        hashOwners.put(hash, canonicalName);
                         for (VariantState variant : variants) variant.offsets.add(-1);
                     } else {
                         index = existingIndex;
