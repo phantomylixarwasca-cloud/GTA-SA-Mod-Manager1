@@ -183,13 +183,13 @@ public class TexdbTxdImporterTest {
     }
 
     public static void main(String[] args) throws Exception {
-        byte[] txdBytes = txd("new_tex");
+        byte[] txdBytes = txd("SERGIO_&_YUKI_4");
         File root = Files.createTempDirectory("texdb-import-test").toFile();
         try {
             List<RenderWareTxdDecoder.Texture> decoded = RenderWareTxdDecoder.parse(txdBytes);
             check(decoded.size() == 1, "one native texture is decoded");
             RenderWareTxdDecoder.Texture texture = decoded.get(0);
-            check(texture.name.equals("new_tex") && texture.width == 2 && texture.height == 2,
+            check(texture.name.equals("SERGIO_&_YUKI_4") && texture.width == 2 && texture.height == 2,
                 "TXD name and dimensions are preserved");
             check(texture.argb[0] == 0xFF010203, "BGRA source pixels are converted to ARGB correctly");
 
@@ -213,13 +213,13 @@ public class TexdbTxdImporterTest {
 
             File obbRoot = new File(root, "obb");
             check(obbRoot.mkdirs(), "OBB temp folder created");
-            byte[] baseDat = baseListing("base");
+            byte[] baseDat = baseListing("des_powerlines");
             try (ZipOutputStream zip = new ZipOutputStream(new FileOutputStream(new File(obbRoot, "main.test.obb")))) {
                 zipEntry(zip, "assets/texdb/gta3.txt",
-                    "\"base\" width=1 height=1 png=00000000 img=00000000 streammode=1\n".getBytes(StandardCharsets.UTF_8));
+                    "\"des_powerlines\" width=1 height=1 png=00000000 img=00000000 streammode=1\n".getBytes(StandardCharsets.UTF_8));
                 zipEntry(zip, "assets/texdb/gta3.dxt.dat", baseDat);
                 zipEntry(zip, "assets/texdb/gta3.dxt.toc", toc(baseDat.length, 0));
-                zipEntry(zip, "assets/texdb/gta3.dxt.tmb", thumbnail("base"));
+                zipEntry(zip, "assets/texdb/gta3.dxt.tmb", thumbnail("des_powerlines"));
             }
 
             File source = new File(root, "new.txd");
@@ -236,7 +236,9 @@ public class TexdbTxdImporterTest {
             check(manifest != null && dat != null && index != null && tmb != null,
                 "TEXDB manifest, DAT, TOC and thumbnail outputs are produced");
             String text = new String(read(manifest), StandardCharsets.UTF_8);
-            check(text.contains("\"base\"") && text.contains("\"new_tex\""),
+            check(hashName("des_powerlines") == hashName("SERGIO_&_YUKI_4"),
+                "fixture names intentionally collide at 16 bits");
+            check(text.contains("\"des_powerlines\"") && text.contains("\"SERGIO_&_YUKI_4\""),
                 "existing manifest entries are preserved and new TXD texture is appended");
 
             byte[] tocBytes = read(index);
@@ -245,7 +247,7 @@ public class TexdbTxdImporterTest {
             int newOffset = i32(tocBytes, 8);
             check(newOffset == baseDat.length, "new listing is appended after the original DAT");
             byte[] datBytes = read(dat);
-            check(u16(datBytes, newOffset) == hashName("new_tex"), "new listing uses the TEXDB name hash");
+            check(u16(datBytes, newOffset) == hashName("SERGIO_&_YUKI_4"), "new listing uses the TEXDB name hash");
             check(u16(datBytes, newOffset + 2) == 0x1401, "new listing uses RGBA32 mobile texture encoding");
             check(u16(datBytes, newOffset + 4) == 2, "new listing preserves width");
             check((u16(datBytes, newOffset + 6) & 0x7FFF) == 2, "new listing preserves height");
@@ -258,7 +260,7 @@ public class TexdbTxdImporterTest {
 
             byte[] tmbBytes = read(tmb);
             check(tmbBytes.length == 40, "thumbnail file contains two framed records");
-            check(u16(tmbBytes, 20) == hashName("new_tex"), "new thumbnail is aligned to the manifest entry");
+            check(u16(tmbBytes, 20) == hashName("SERGIO_&_YUKI_4"), "new thumbnail is aligned to the manifest entry");
             System.out.println("TXD decoder and TEXDB importer checks passed");
         } finally {
             deleteTree(root);
