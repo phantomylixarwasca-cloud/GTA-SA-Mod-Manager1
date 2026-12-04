@@ -56,7 +56,7 @@ final class TexdbTxdImporter {
     }
 
     private static final long MAX_CACHE_FILE_BYTES = 2147483647L;
-    private static final long MAX_ADDED_BYTES = 1073741824L;
+    private static final long MAX_ADDED_BYTES_PER_VARIANT = 1073741824L;
     private static final int MAX_TEXTURE_DIMENSION = 2048;
     private static final int TEX_RGBA32 = 0x1401;
     private static final int MAX_TEXTURES = 100000;
@@ -127,9 +127,14 @@ final class TexdbTxdImporter {
                     }
 
                     byte[] listing = buildListing(canonicalName, texture);
-                    addedBytes += listing.length * (long)variants.size();
-                    if (addedBytes > MAX_ADDED_BYTES)
-                        throw new IOException("Las texturas convertidas superarían 1 GiB. Reduce el tamaño del modpack.");
+                    // Each GPU variant (.dxt/.etc/.pvr) is a separate DAT file.
+                    // The same listing is written once to each file, so enforce the
+                    // safety budget per variant rather than multiplying by the number
+                    // of variants and rejecting otherwise-valid multi-GPU caches.
+                    addedBytes += listing.length;
+                    if (addedBytes > MAX_ADDED_BYTES_PER_VARIANT)
+                        throw new IOException("La caché " + cacheName +
+                            " superaría 1 GiB de texturas añadidas por variante. No se modificó GTA SA.");
                     manifest.set(index, new ManifestEntry(canonicalName,
                         updateManifestLine(manifest.get(index).line, canonicalName, texture),
                         manifest.get(index).lineIndex, false));
