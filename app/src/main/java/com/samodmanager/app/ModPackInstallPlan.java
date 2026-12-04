@@ -60,7 +60,7 @@ final class ModPackInstallPlan {
                 "\nRecursos gráficos sin destino seguro: "+unmappedImgResources+
                 (unmappedSamples.isEmpty()?"":"\nEjemplos sin destino: "+String.join(" · ",unmappedSamples))+
                 "\nContenedores IMG que se reconstruirán: "+imgContainerCount+
-                "\nArchivos TXD que se convertirán a TEXDB: "+texdbImportFiles+
+                "\nFuentes TEXDB (TXD/PNG) seleccionadas: "+texdbImportFiles+
                 "\nSustituciones directas TEXDB: "+fileSwapFiles+
                 "\nOtros archivos seleccionados omitidos: "+skippedSelected+
                 "\nTamaño de recursos del modpack: "+totalBytes+" bytes";
@@ -141,7 +141,7 @@ final class ModPackInstallPlan {
                 if(inventoryContains(container,lowerLeaf,inventory))replacements++;
                 else additions++;
             }
-            else if(texdbImport){kind="TEXDB_IMPORT";texdbImports++;if(lowerLeaf.endsWith(".txd"))txds++;else if(lowerLeaf.endsWith(".png"))pngs++;}
+            else if(texdbImport){kind="TEXDB_IMPORT";texdbImports++;if(candidateLeaf.endsWith(".txd"))txds++;else if(candidateLeaf.endsWith(".png"))pngs++;}
             else if(target.startsWith("texdb/")){kind="FILE_SWAP";swaps++;}
             else{kind="CLEO_SCRIPT";scripts++;}
             total+=entry.size;
@@ -213,7 +213,7 @@ final class ModPackInstallPlan {
             if(hint.contains("importtogta3"))return "gta3";
         }
         if(hasAny(hints,"newradar")&&hasAny(hints,"importtotxd"))return "gta3";
-        if(hasAny(hints,"newradar","bills","18bills","magazines","18magazines","muralinthegrovestreet","grovestreet"))return "gta3";
+        if(hasAny(hints,"newradar","bills","18bills","magazines","18magazines","muralinthegrovestreet","18muralinthegrovestreet","grovestreet"))return "gta3";
         if(hasAny(hints,"paintings","18paintings","pokerscreen","18pokerscreen","realtextureforsexshop","sexshop","hdtextureforcjhouse"))return "gta_int";
         if(hasAny(hints,"bigspreadranch","retextureforthebigspreadranch"))return "gta3";
         return "";
