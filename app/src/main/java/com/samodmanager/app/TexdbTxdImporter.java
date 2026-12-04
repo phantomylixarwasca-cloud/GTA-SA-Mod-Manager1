@@ -503,7 +503,6 @@ final class TexdbTxdImporter {
         Map<String, List<Integer>> folded = new LinkedHashMap<>();
         for (int i = 0; i < manifest.size(); i++) {
             ManifestEntry entry = manifest.get(i);
-            if (entry.affiliate) continue;
             exact.putIfAbsent(entry.name, i);
             folded.computeIfAbsent(entry.name.toLowerCase(Locale.ROOT), key -> new ArrayList<>()).add(i);
         }
@@ -512,7 +511,7 @@ final class TexdbTxdImporter {
             if (required == null || required.trim().isEmpty()) continue;
             Integer exactIndex = exact.get(required);
             if (exactIndex != null) {
-                if (!hasRecordInEveryVariant(variants, exactIndex))
+                if (!manifest.get(exactIndex).affiliate && !hasRecordInEveryVariant(variants, exactIndex))
                     missing.add(required + " (registro incompleto en TEXDB)");
                 continue;
             }
@@ -527,6 +526,14 @@ final class TexdbTxdImporter {
             }
             int sourceIndex = candidates.get(0);
             ManifestEntry sourceEntry = manifest.get(sourceIndex);
+            if (sourceEntry.affiliate) {
+                int newIndex = manifest.size();
+                manifest.add(new ManifestEntry(required, renameManifestLine(sourceEntry.line, required), -1, true));
+                exact.put(required, newIndex);
+                folded.computeIfAbsent(required.toLowerCase(Locale.ROOT), key -> new ArrayList<>()).add(newIndex);
+                for (VariantState variant : variants) variant.offsets.add(-1);
+                continue;
+            }
             if (!hasRecordInEveryVariant(variants, sourceIndex)) {
                 missing.add(required + " (la textura equivalente no está completa en todas las variantes GPU)");
                 continue;
