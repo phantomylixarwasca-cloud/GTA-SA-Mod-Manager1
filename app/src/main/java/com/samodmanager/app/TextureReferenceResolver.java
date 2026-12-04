@@ -305,7 +305,7 @@ final class TextureReferenceResolver {
             Map<String, List<TextureCandidate>> byName, String reference, String model,
             ModPackInstaller.StagedItem pairedTxd, Map<String, String> fingerprintCache) throws IOException {
         String normalizedReference = compactTextureName(reference);
-        if (normalizedReference.length() < 8) return null;
+        if (normalizedReference.length() < 7) return null;
         List<TextureCandidate> matches = new ArrayList<>();
         for (Map.Entry<String, List<TextureCandidate>> entry : byName.entrySet()) {
             String normalizedCandidate = compactTextureName(entry.getKey());
