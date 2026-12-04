@@ -38,9 +38,12 @@ public class ModPackInstallPlanTest {
         check(find(main,ModPackInstallPlan.IMG_RESOURCE_PREFIX+"texdb/gta3.img")!=null,
             "Cars DFF and TXD are staged for IMG integration rather than copied loose into AML/CLEO");
         check(main.imgResourceFiles==1,"vehicle DFF is assigned to gta3.img");
-        System.out.println("PLAN DEBUG: "+main.summary());
-        check(main.txdFiles==1&&main.pngFiles==1&&main.texdbImportFiles==2&&find(main,ModPackInstallPlan.TEXDB_IMPORT_PREFIX+"gta3")!=null,
-            "vehicle TXD and explicit PNG source are routed to the gta3 TEXDB importer instead of IMG");
+        check(main.txdFiles==1&&main.pngFiles==0&&main.texdbImportFiles==1&&find(main,ModPackInstallPlan.TEXDB_IMPORT_PREFIX+"gta3")!=null,
+            "vehicle TXD is routed to the gta3 TEXDB importer instead of IMG");
+        ModPackInstallPlan.Result withPng=ModPackInstallPlan.build(sample(),
+            new HashSet<>(Arrays.asList("main","optional:hd-texture-for-cj-house")));
+        check(withPng.txdFiles==1&&withPng.pngFiles==1&&withPng.texdbImportFiles==2,
+            "optional HD CJ-house PNG source is routed to TEXDB when its optional module is selected");
         check(main.skippedSelected>=1,"unsupported main resources counted");
 
         Set<String> selected=new HashSet<>(Arrays.asList("main","variant:nude-cj:bd"));
