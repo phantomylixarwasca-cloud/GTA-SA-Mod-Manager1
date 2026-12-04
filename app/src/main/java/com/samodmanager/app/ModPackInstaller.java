@@ -24,9 +24,11 @@ final class ModPackInstaller {
         final ModPackInstallPlan.Result plan;
         final File stageDirectory;
         final List<StagedItem> staged;
-        Prepared(ModPackInstallPlan.Result plan,File stageDirectory,List<StagedItem> staged){
+        final String textureAuditSummary;
+        Prepared(ModPackInstallPlan.Result plan,File stageDirectory,List<StagedItem> staged,String textureAuditSummary){
             this.plan=plan;this.stageDirectory=stageDirectory;
             this.staged=Collections.unmodifiableList(new ArrayList<>(staged));
+            this.textureAuditSummary=textureAuditSummary==null?"":textureAuditSummary;
         }
         void cleanup(){deleteTree(stageDirectory.toPath());}
     }
@@ -73,11 +75,12 @@ final class ModPackInstaller {
             List<ModPackInstallPlan.ArchiveEntry> entries=scanZip(source);
             ModPackInstallPlan.Result plan=ModPackInstallPlan.build(entries,selectedModules,obbInventory);
             List<StagedItem> staged=extractZip(source,plan,stage);
+            TextureReferenceResolver.Result textureResolution=TextureReferenceResolver.resolve(staged);
             staged=patchImgResources(staged,stage,obbRoot);
-            staged=patchTexdbResources(staged,stage,obbRoot);
+            staged=patchTexdbResources(staged,stage,obbRoot,textureResolution);
             validateStaged(staged);
             success=true;
-            return new Prepared(plan,stage,staged);
+            return new Prepared(plan,stage,staged,textureResolution.summary());
         }finally{
             if(!success)deleteTree(stage.toPath());
         }
@@ -142,11 +145,12 @@ final class ModPackInstaller {
                 if(actualTotal>MAX_TOTAL_BYTES)throw new IOException("El RAR supera 512 MiB extraídos.");
                 staged.add(new StagedItem(item,destination));
             }
+            TextureReferenceResolver.Result textureResolution=TextureReferenceResolver.resolve(staged);
             staged=patchImgResources(staged,stage,obbRoot);
-            staged=patchTexdbResources(staged,stage,obbRoot);
+            staged=patchTexdbResources(staged,stage,obbRoot,textureResolution);
             validateStaged(staged);
             success=true;
-            return new Prepared(plan,stage,staged);
+            return new Prepared(plan,stage,staged,textureResolution.summary());
         }finally{
             if(!success)deleteTree(stage.toPath());
         }
@@ -173,7 +177,8 @@ final class ModPackInstaller {
         return result;
     }
 
-    private static List<StagedItem> patchTexdbResources(List<StagedItem> staged,File stage,File obbRoot)throws IOException{
+    private static List<StagedItem> patchTexdbResources(List<StagedItem> staged,File stage,File obbRoot,
+            TextureReferenceResolver.Result textureResolution)throws IOException{
         Map<String,List<TexdbTxdImporter.Source>> grouped=new LinkedHashMap<>();
         List<StagedItem> result=new ArrayList<>();
         for(StagedItem item:staged){
@@ -181,11 +186,16 @@ final class ModPackInstaller {
             if(obbRoot==null)throw new IOException("No se indicó la carpeta OBB para importar texturas a TEXDB.");
             String cacheName=item.item.targetPath.substring(ModPackInstallPlan.TEXDB_IMPORT_PREFIX.length());
             grouped.computeIfAbsent(cacheName,k->new ArrayList<>()).add(
-                new TexdbTxdImporter.Source(item.item.archivePath,item.stagedFile));
+                new TexdbTxdImporter.Source(item.item.archivePath,item.stagedFile,
+                    textureResolution==null?Collections.emptyMap():textureResolution.renameMapFor(item.item.archivePath)));
         }
+        if(textureResolution!=null)for(String cacheName:textureResolution.requiredNames.keySet())
+            grouped.computeIfAbsent(cacheName,k->new ArrayList<>());
         for(Map.Entry<String,List<TexdbTxdImporter.Source>> group:grouped.entrySet()){
+            Set<String> required=textureResolution==null?Collections.emptySet():
+                textureResolution.requiredNamesFor(group.getKey());
             List<TexdbTxdImporter.Output> outputs=TexdbTxdImporter.patchFromObb(
-                obbRoot,group.getKey(),group.getValue(),stage);
+                obbRoot,group.getKey(),group.getValue(),stage,required);
             for(TexdbTxdImporter.Output output:outputs){
                 if(output==null||output.file==null||!output.file.isFile()||
                     output.targetPath==null||!output.targetPath.startsWith("texdb/"))

@@ -40,9 +40,18 @@ final class TexdbTxdImporter {
     static final class Source {
         final String archivePath;
         final File file;
+        final Map<String, String> renameMap;
         Source(String archivePath, File file) {
+            this(archivePath, file, Collections.emptyMap());
+        }
+        Source(String archivePath, File file, Map<String, String> renameMap) {
             this.archivePath = archivePath == null ? "" : archivePath;
             this.file = file;
+            Map<String, String> copy = new LinkedHashMap<>();
+            if (renameMap != null) for (Map.Entry<String, String> entry : renameMap.entrySet())
+                if (entry.getKey() != null && entry.getValue() != null)
+                    copy.put(entry.getKey().toLowerCase(Locale.ROOT), entry.getValue());
+            this.renameMap = Collections.unmodifiableMap(copy);
         }
     }
 
@@ -64,10 +73,18 @@ final class TexdbTxdImporter {
 
     static List<Output> patchFromObb(File obbRoot, String cacheName,
             List<Source> sources, File stageRoot) throws IOException {
+        return patchFromObb(obbRoot, cacheName, sources, stageRoot, Collections.emptySet());
+    }
+
+    static List<Output> patchFromObb(File obbRoot, String cacheName,
+            List<Source> sources, File stageRoot, java.util.Set<String> requiredNames) throws IOException {
+        if (sources == null) sources = Collections.emptyList();
+        if (requiredNames == null) requiredNames = Collections.emptySet();
         if (obbRoot == null || !obbRoot.isDirectory())
             throw new IOException("No se encontró la carpeta OBB para leer la caché TEXDB.");
         if (!isSafeCacheName(cacheName)) throw new IOException("Nombre de caché TEXDB no autorizado: " + cacheName);
-        if (sources == null || sources.isEmpty()) throw new IOException("No hay TXD para importar a TEXDB.");
+        if (sources.isEmpty() && requiredNames.isEmpty())
+            throw new IOException("No hay TXD/PNG ni referencias DFF para validar en TEXDB.");
 
         File baseDir = new File(stageRoot, "texdb-base-" + cacheName);
         File outputDir = new File(stageRoot, "texdb-output-" + cacheName);
@@ -86,7 +103,7 @@ final class TexdbTxdImporter {
         Map<String, Integer> nameIndex = new LinkedHashMap<>();
         for (int i = 0; i < manifest.size(); i++) {
             ManifestEntry entry = manifest.get(i);
-            String key = entry.name.toLowerCase(Locale.ROOT);
+            String key = entry.name;
             if (!entry.affiliate) nameIndex.putIfAbsent(key, i);
         }
         // TEXDB stores a 16-bit name hash but indexes payloads by manifest/TOC
@@ -104,10 +121,11 @@ final class TexdbTxdImporter {
             for (Source source : sources) {
                 if (source == null || source.file == null || !source.file.isFile())
                     throw new IOException("TXD temporal no disponible: " + (source == null ? "" : source.archivePath));
-                List<RenderWareTxdDecoder.Texture> textures = RenderWareTxdDecoder.read(source.file);
+                List<RenderWareTxdDecoder.Texture> textures = decodeSource(source);
                 for (RenderWareTxdDecoder.Texture raw : textures) {
-                    PreparedTexture texture = prepareTexture(raw);
-                    String key = texture.name.toLowerCase(Locale.ROOT);
+                    String overrideName = source.renameMap.get(raw.name.toLowerCase(Locale.ROOT));
+                    PreparedTexture texture = prepareTexture(raw, overrideName);
+                    String key = texture.name;
                     Integer existingIndex = nameIndex.get(key);
                     int index;
                     String canonicalName;
@@ -121,7 +139,7 @@ final class TexdbTxdImporter {
                         for (VariantState variant : variants) variant.offsets.add(-1);
                     } else {
                         index = existingIndex;
-                        canonicalName = manifest.get(index).name;
+                        canonicalName = texture.name;
                     }
 
                     byte[] listing = buildListing(canonicalName, texture);
@@ -151,7 +169,9 @@ final class TexdbTxdImporter {
                     importedTextures++;
                 }
             }
-            if (importedTextures == 0) throw new IOException("Los TXD seleccionados no contienen texturas importables.");
+            if (importedTextures == 0 && requiredNames.isEmpty())
+                throw new IOException("Los TXD/PNG seleccionados no contienen texturas importables.");
+            ensureRequiredTextures(requiredNames, manifest, variants, stageRoot, cacheName);
             if (!hasDxt) {
                 // Keep the import usable on other devices, but make the limitation explicit.
                 // A DXT cache is preferred by Adreno devices such as the user's S23 Ultra.
@@ -371,7 +391,7 @@ final class TexdbTxdImporter {
                                 validThumbOrder = false;
                                 break;
                             }
-                            state.tmbIndex.put(manifestEntry.name.toLowerCase(Locale.ROOT), thumbIndex++);
+                            state.tmbIndex.put(manifestEntry.name, thumbIndex++);
                         }
                         if (!validThumbOrder) {
                             state.tmbRecords = null;
@@ -457,8 +477,130 @@ final class TexdbTxdImporter {
         return line.trim() + " " + property;
     }
 
+    private static List<RenderWareTxdDecoder.Texture> decodeSource(Source source) throws IOException {
+        String lower = source.archivePath.toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".txd")) return RenderWareTxdDecoder.read(source.file);
+        if (lower.endsWith(".png")) {
+            String path = source.archivePath.replace('\\', '/');
+            int slash = path.lastIndexOf('/');
+            String leaf = slash < 0 ? path : path.substring(slash + 1);
+            int dot = leaf.lastIndexOf('.');
+            String name = dot > 0 ? leaf.substring(0, dot) : leaf;
+            return Collections.singletonList(PngTextureDecoder.read(source.file, name));
+        }
+        throw new IOException("Formato de textura TEXDB no compatible: " + source.archivePath);
+    }
+
     private static PreparedTexture prepareTexture(RenderWareTxdDecoder.Texture source) throws IOException {
-        String name = sanitizeName(source.name);
+        return prepareTexture(source, null);
+    }
+
+    private static void ensureRequiredTextures(java.util.Set<String> requiredNames,
+            List<ManifestEntry> manifest, List<VariantState> variants,
+            File stageRoot, String cacheName) throws IOException {
+        if (requiredNames == null || requiredNames.isEmpty()) return;
+        Map<String, Integer> exact = new LinkedHashMap<>();
+        Map<String, List<Integer>> folded = new LinkedHashMap<>();
+        for (int i = 0; i < manifest.size(); i++) {
+            ManifestEntry entry = manifest.get(i);
+            if (entry.affiliate) continue;
+            exact.putIfAbsent(entry.name, i);
+            folded.computeIfAbsent(entry.name.toLowerCase(Locale.ROOT), key -> new ArrayList<>()).add(i);
+        }
+        List<String> missing = new ArrayList<>();
+        for (String required : requiredNames) {
+            if (required == null || required.trim().isEmpty()) continue;
+            Integer exactIndex = exact.get(required);
+            if (exactIndex != null) {
+                if (!hasRecordInEveryVariant(variants, exactIndex))
+                    missing.add(required + " (registro incompleto en TEXDB)");
+                continue;
+            }
+            List<Integer> candidates = folded.get(required.toLowerCase(Locale.ROOT));
+            if (candidates == null || candidates.isEmpty()) {
+                missing.add(required);
+                continue;
+            }
+            if (candidates.size() != 1) {
+                missing.add(required + " (varias coincidencias sin distinción de mayúsculas)");
+                continue;
+            }
+            int sourceIndex = candidates.get(0);
+            ManifestEntry sourceEntry = manifest.get(sourceIndex);
+            if (!hasRecordInEveryVariant(variants, sourceIndex)) {
+                missing.add(required + " (la textura equivalente no está completa en todas las variantes GPU)");
+                continue;
+            }
+            String line = renameManifestLine(sourceEntry.line, required);
+            int newIndex = manifest.size();
+            manifest.add(new ManifestEntry(required, line, -1, false));
+            exact.put(required, newIndex);
+            folded.computeIfAbsent(required.toLowerCase(Locale.ROOT), key -> new ArrayList<>()).add(newIndex);
+            for (VariantState variant : variants) {
+                int newOffset = appendAliasRecord(variant, sourceIndex, required, stageRoot, cacheName);
+                variant.offsets.add(newOffset);
+                if (variant.tmbRecords != null) {
+                    Integer thumbIndex = variant.tmbIndex == null ? null : variant.tmbIndex.get(sourceEntry.name);
+                    if (thumbIndex == null || thumbIndex < 0 || thumbIndex >= variant.tmbRecords.size())
+                        throw new IOException("No se pudo duplicar la miniatura TEXDB para corregir el nombre " + required + ".");
+                    byte[] copy = Arrays.copyOf(variant.tmbRecords.get(thumbIndex), variant.tmbRecords.get(thumbIndex).length);
+                    int hash = hashName(required);
+                    copy[0] = (byte)(hash & 255);
+                    copy[1] = (byte)((hash >>> 8) & 255);
+                    variant.tmbRecords.add(copy);
+                    if (variant.tmbIndex != null) variant.tmbIndex.put(required, variant.tmbRecords.size() - 1);
+                }
+            }
+        }
+        if (!missing.isEmpty()) {
+            int limit = Math.min(16, missing.size());
+            List<String> sample = missing.subList(0, limit);
+            throw new IOException("Hay " + missing.size() + " texturas requeridas por los DFF que no se pueden resolver en " +
+                cacheName + " (ni en los TXD/PNG del modpack ni en la caché base): " +
+                String.join(", ", sample) + (missing.size() > limit ? " …" : "") +
+                ". Se cancela la instalación para evitar modelos blancos.");
+        }
+    }
+
+    private static boolean hasRecordInEveryVariant(List<VariantState> variants, int index) {
+        for (VariantState variant : variants)
+            if (index < 0 || index >= variant.offsets.size() || variant.offsets.get(index) < 0) return false;
+        return true;
+    }
+
+    private static String renameManifestLine(String original, String name) throws IOException {
+        int end = original == null ? -1 : original.indexOf('"', 1);
+        if (end <= 1) throw new IOException("No se pudo conservar la línea del manifiesto TEXDB al corregir " + name + ".");
+        return "\"" + name + "\"" + original.substring(end + 1);
+    }
+
+    private static int appendAliasRecord(VariantState variant, int sourceIndex, String name,
+            File stageRoot, String cacheName) throws IOException {
+        int sourceOffset = variant.offsets.get(sourceIndex);
+        if (sourceOffset < 0) throw new IOException("La textura base no tiene datos para crear el alias " + name + ".");
+        variant.dat.seek(sourceOffset);
+        byte[] header = new byte[16];
+        variant.dat.readFully(header);
+        long recordSize = u32(header, 8) + 12L;
+        if (recordSize < 16L || recordSize > Integer.MAX_VALUE)
+            throw new IOException("Registro TEXDB inválido al crear el alias " + name + ".");
+        byte[] record = new byte[(int)recordSize];
+        variant.dat.seek(sourceOffset);
+        variant.dat.readFully(record);
+        int hash = hashName(name);
+        record[0] = (byte)(hash & 255);
+        record[1] = (byte)((hash >>> 8) & 255);
+        long offset = variant.dat.length();
+        if (offset > Integer.MAX_VALUE || offset + record.length > MAX_CACHE_FILE_BYTES)
+            throw new IOException("La caché " + cacheName + "." + variant.variant + ".dat alcanzaría el límite de 2 GiB al crear " + name + ".");
+        ensureAvailableSpace(stageRoot, record.length, cacheName);
+        variant.dat.seek(offset);
+        variant.dat.write(record);
+        return (int)offset;
+    }
+
+    private static PreparedTexture prepareTexture(RenderWareTxdDecoder.Texture source, String overrideName) throws IOException {
+        String name = sanitizeName(overrideName == null || overrideName.isEmpty() ? source.name : overrideName);
         if (name.isEmpty()) throw new IOException("Una textura TXD tiene un nombre vacío.");
         int width = source.width, height = source.height;
         int[] pixels = source.argb;
@@ -535,7 +677,7 @@ final class TexdbTxdImporter {
     private static void updateThumbnail(VariantState variant, String name, PreparedTexture texture,
             List<ManifestEntry> manifest, int manifestIndex) {
         if (variant.tmbRecords == null || variant.tmbIndex == null) return;
-        String key = name.toLowerCase(Locale.ROOT);
+        String key = name;
         byte[] record = buildThumbnail(name, texture);
         Integer existing = variant.tmbIndex.get(key);
         if (existing != null) {
@@ -550,7 +692,7 @@ final class TexdbTxdImporter {
         int thumbIndex = 0;
         for (ManifestEntry entry : manifest) {
             if (!entry.affiliate)
-                variant.tmbIndex.putIfAbsent(entry.name.toLowerCase(Locale.ROOT), thumbIndex++);
+                variant.tmbIndex.putIfAbsent(entry.name, thumbIndex++);
         }
     }
 

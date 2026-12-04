@@ -38,8 +38,8 @@ public class ModPackInstallPlanTest {
         check(find(main,ModPackInstallPlan.IMG_RESOURCE_PREFIX+"texdb/gta3.img")!=null,
             "Cars DFF and TXD are staged for IMG integration rather than copied loose into AML/CLEO");
         check(main.imgResourceFiles==1,"vehicle DFF is assigned to gta3.img");
-        check(main.txdFiles==1&&find(main,ModPackInstallPlan.TEXDB_IMPORT_PREFIX+"gta3")!=null,
-            "vehicle TXD is routed to the gta3 TEXDB importer instead of IMG");
+        check(main.txdFiles==1&&main.pngFiles==1&&main.texdbImportFiles==2&&find(main,ModPackInstallPlan.TEXDB_IMPORT_PREFIX+"gta3")!=null,
+            "vehicle TXD and explicit PNG source are routed to the gta3 TEXDB importer instead of IMG");
         check(main.skippedSelected>=1,"unsupported main resources counted");
 
         Set<String> selected=new HashSet<>(Arrays.asList("main","variant:nude-cj:bd"));
@@ -134,7 +134,11 @@ public class ModPackInstallPlanTest {
         );
         ModPackInstallPlan.Result diagnostic=ModPackInstallPlan.build(
             diagnosticEntries,Collections.singleton("main"));
-        check(diagnostic.textureSourceCandidates==2,"source PNG assets are counted separately from installable files");
+        check(diagnostic.textureSourceCandidates==2&&diagnostic.pngFiles==2&&diagnostic.texdbImportFiles==2,
+            "source PNG assets are classified and routed to TEXDB instead of being skipped");
+        check(find(diagnostic,ModPackInstallPlan.TEXDB_IMPORT_PREFIX+"gta3")!=null&&
+            find(diagnostic,ModPackInstallPlan.TEXDB_IMPORT_PREFIX+"gta_int")!=null,
+            "bills and paintings folder hints select their intended GTA mobile texture caches");
         check(diagnostic.missionScriptFiles==4,"SCM and mission IMG replacements are identified but not installed");
 
         Set<String> ambiguousInventory=new HashSet<>(Arrays.asList(

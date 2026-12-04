@@ -62,6 +62,46 @@ final class RenderWareTxdDecoder {
         return parse(Files.readAllBytes(file.toPath()));
     }
 
+    /** Reads dictionary names without decoding pixel payloads; used by the DFF/TXD pairing pass. */
+    static List<String> textureNames(File file) throws IOException {
+        if (file == null || !file.isFile()) throw new IOException("TXD temporal no disponible.");
+        long size = file.length();
+        if (size < 24 || size > 134217728L) throw new IOException("TXD fuera del límite de 128 MiB.");
+        return textureNames(Files.readAllBytes(file.toPath()));
+    }
+
+    static List<String> textureNames(byte[] bytes) throws IOException {
+        if (bytes == null || bytes.length < 24) throw new IOException("TXD vacío o truncado.");
+        Chunk root = chunk(bytes, 0, bytes.length);
+        if (root.type != CHUNK_TEXTURE_DICTIONARY)
+            throw new IOException("La firma RenderWare no es una Texture Dictionary (TXD).");
+        Chunk rootStruct = chunk(bytes, root.payload, root.end);
+        if (rootStruct.type != CHUNK_STRUCT || rootStruct.payload + 4 > rootStruct.end)
+            throw new IOException("TXD sin bloque STRUCT válido.");
+        int declared = u16(bytes, rootStruct.payload);
+        if (declared <= 0 || declared > 10000)
+            throw new IOException("Cantidad de texturas TXD fuera de rango: " + declared);
+        int cursor = rootStruct.end;
+        java.util.LinkedHashSet<String> names = new java.util.LinkedHashSet<>();
+        for (int i = 0; i < declared; i++) {
+            if (cursor + 12 > root.end) throw new IOException("TXD truncado antes de la textura " + i + ".");
+            Chunk nativeChunk = chunk(bytes, cursor, root.end);
+            cursor = nativeChunk.end;
+            if (nativeChunk.type != CHUNK_TEXTURE_NATIVE) continue;
+            Chunk inner = chunk(bytes, nativeChunk.payload, nativeChunk.end);
+            if (inner.type != CHUNK_STRUCT) throw new IOException("TEXTURE_NATIVE sin STRUCT.");
+            int p = inner.payload;
+            require(p, 40, inner.end, "Cabecera de textura incompleta.");
+            long platform = u32(bytes, p);
+            if (platform != PLATFORM_D3D8 && platform != PLATFORM_D3D9) continue;
+            p += 8; // platform and filter flags
+            String name = fixedString(bytes, p, 32);
+            if (!name.isEmpty()) names.add(name);
+        }
+        if (names.isEmpty()) throw new IOException("El TXD no contiene nombres D3D8/D3D9 compatibles.");
+        return new ArrayList<>(names);
+    }
+
     static List<Texture> parse(byte[] bytes) throws IOException {
         if (bytes == null || bytes.length < 24) throw new IOException("TXD vacío o truncado.");
         Chunk root = chunk(bytes, 0, bytes.length);
