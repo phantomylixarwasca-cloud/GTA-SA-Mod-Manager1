@@ -2,11 +2,37 @@
 
 Independent Android utility for inspecting and managing user-supplied mods for the classic GTA San Andreas Android edition.
 
-The 0.3.x line adds recursive ZIP/RAR classification and read-only inspection of GTA SA OBB packages, preliminary file-header checks, proposed destinations, duplicate/conflict warnings and a local installation plan. The 0.4.x line adds structured modpack modules, save-game management and copyable diagnostics. Version 0.5.0 adds a bounded, reversible installer for CLEO scripts and selected complete Nude CJ `player.img` / TEXDB cache replacements. Version 0.6.0 adds verified DFF, TXD and IFP entry replacement inside private rebuilt IMG VER2 copies, using the installed game's OBB as the base and CLEO Android file-swap as the override mechanism. The original OBB and IMG files are never modified. It does not install CLEO itself. The destination is `/sdcard/cleo/sa/` and requires a compatible CLEO Android installation with file-swap support. AML's `mods/` directory is not treated as a generic file-mod folder: AML loads native `.so` plugins there. Source PNG/DDS textures, unmatched/new resources, ambiguous IMG names, unsupported formats and incomplete cache groups remain excluded. OBB files and original IMG/TEXDB containers are never modified. ZIP/RAR analysis and staging are bounded to 512 MiB decompressed and 10,000 entries. Installation backs up replaced files in app-private storage and supports guarded rollback; uninstalling the app removes those private backups. No game assets or credentials are included.
+The 0.3.x line adds recursive ZIP/RAR classification and read-only inspection of GTA SA OBB packages, preliminary file-header checks, proposed destinations, duplicate/conflict warnings and a local installation plan. The 0.4.x line adds structured modpack modules, save-game management and copyable diagnostics. Version 0.5.0 adds a bounded, reversible installer for CLEO scripts and selected complete Nude CJ `player.img` / TEXDB cache replacements. Version 0.6.0 adds verified DFF and IFP entry replacement inside private rebuilt IMG VER2 copies, using the installed game's OBB as the base and CLEO Android file-swap as the override mechanism. The original OBB and IMG files are never modified. It does not install CLEO itself. The destination is `/sdcard/cleo/sa/` and requires a compatible CLEO Android installation with file-swap support. AML's `mods/` directory is not treated as a generic file-mod folder: AML loads native `.so` plugins there. Source PNG/DDS textures, unmatched/new resources, ambiguous IMG names, unsupported formats and incomplete cache groups remain excluded. OBB files and original IMG/TEXDB containers are never modified. ZIP/RAR analysis and staging are bounded to 512 MiB decompressed and 10,000 entries. Installation backs up replaced files in app-private storage and supports guarded rollback; uninstalling the app removes those private backups. No game assets or credentials are included.
 
-Version 0.7.1 fixes IMG destination inference for explicit mod-author folder names such as "Replace In Gta3.img" and "Import To Gta3.txt". These explicit instructions now take precedence over generic names such as "Skins", so ped DFF/TXD replacements are assigned to texdb/gta3.img rather than being misrouted to texdb/player.img. Source PNG groups for bills, magazines, paintings, poker screens, murals, radar and sex-shop textures are identified separately; they remain excluded from installation until a compatible Android TEXDB conversion and base mapping are available. Conflicting explicit IMG hints remain unresolved rather than guessed.
+Version 0.7.1 fixes destination inference for explicit mod-author folder names such as "Replace In Gta3.img" and "Import To Gta3.txt". These explicit instructions take precedence over generic names such as "Skins". DFF/IFP resources are assigned to IMG containers. Version 0.7.2 adds the separate TXD-to-TEXDB conversion path, so TXD dictionaries are no longer inserted into an IMG. Source PNG groups for bills, magazines, paintings, poker screens, murals, radar and sex-shop textures remain excluded until their own conversion and base mapping are implemented. Conflicting explicit hints remain unresolved rather than guessed.
 
 The Android debug APK is built on standard public GitHub-hosted Linux runners; see Actions artifacts. Unofficial project; not affiliated with Rockstar Games.
+
+## 0.7.5 — Dynamic TEXDB storage capacity
+
+Removes the arbitrary 1 GiB converted-texture budget. The importer now checks actual usable storage incrementally before appending texture data and again before writing the final manifest, TOCs and optional thumbnails. It also checks available storage before copying each base DAT file. If storage is insufficient, preparation stops with the required and available space reported; original GTA SA OBB/cache files remain untouched.
+
+A hard format boundary remains: each mobile TEXDB DAT is limited to 2 GiB because its TOC uses signed 32-bit offsets and a negative value represents a missing texture. This is a file-format/indexing constraint, not an arbitrary storage budget. ZIP/RAR source staging retains its separate decompression safety limits.
+
+The CI debug APK is published as `SA-Mod-Manager-0.7.5-debug.apk`.
+
+## 0.7.4 — Per-GPU TEXDB size accounting
+
+The TXD importer now applies its 1 GiB conversion budget independently to each GPU cache variant (.dxt, .etc, .pvr). The same texture record is written once per variant, so multiplying the budget calculation by the number of variants incorrectly rejected otherwise-valid multi-variant modpacks. Each DAT file still retains its independent 2 GiB safety limit, and all available GPU variants are preserved.
+
+The CI debug APK is published as `SA-Mod-Manager-0.7.4-debug.apk`.
+
+## 0.7.3 — TEXDB hash-collision fix
+
+The importer now allows distinct texture names to share the same 16-bit TEXDB hash. Each texture remains in its own manifest/TOC slot, and thumbnail records are paired by manifest order. This matches collisions already present in shipped game caches and prevents valid modpacks from being rejected during preparation.
+
+The CI debug APK is published as `SA-Mod-Manager-0.7.3-debug.apk`.
+
+## 0.7.2 — TXD dictionaries converted into mobile TEXDB
+
+TXD files are no longer inserted into gta3.img. The installer decodes supported RenderWare D3D8/D3D9 TXD textures (DXT1/DXT3/DXT5, BGRA/RGB and supported 16-bit/paletted formats), then imports the resulting pixels into the matching Android TEXDB cache (gta3, gta_int, player or cutscene). It updates the cache manifest and the available .dat/.toc variants, plus valid .tmb thumbnail tables. The original OBB and original cache files remain untouched; generated cache files are installed through CLEO Android file-swap and existing destinations are backed up.
+
+The initial mobile cache writer uses RGBA32 records with a complete mip chain for broad format compatibility. This is less storage-efficient than DXT/ETC compression, so the resulting TEXDB overlay can be larger. Unsupported TXD platforms or pixel formats stop preparation with an explicit error rather than silently producing white models. DFF/IFP resources continue to be integrated into private IMG VER2 copies.
 
 ## 0.7.1 — Explicit IMG folder mapping and source-texture diagnostics
 

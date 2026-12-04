@@ -37,7 +37,9 @@ public class ModPackInstallPlanTest {
         check(find(main,"Unpaired.fxt")==null,"unpaired FXT excluded");
         check(find(main,ModPackInstallPlan.IMG_RESOURCE_PREFIX+"texdb/gta3.img")!=null,
             "Cars DFF and TXD are staged for IMG integration rather than copied loose into AML/CLEO");
-        check(main.imgResourceFiles==2,"new vehicle DFF and TXD are assigned to gta3.img");
+        check(main.imgResourceFiles==1,"vehicle DFF is assigned to gta3.img");
+        check(main.txdFiles==1&&find(main,ModPackInstallPlan.TEXDB_IMPORT_PREFIX+"gta3")!=null,
+            "vehicle TXD is routed to the gta3 TEXDB importer instead of IMG");
         check(main.skippedSelected>=1,"unsupported main resources counted");
 
         Set<String> selected=new HashSet<>(Arrays.asList("main","variant:nude-cj:bd"));
@@ -77,13 +79,16 @@ public class ModPackInstallPlanTest {
             "anim/anim.img|ped.ifp"
         ));
         ModPackInstallPlan.Result resourcePlan=ModPackInstallPlan.build(resources,Collections.singleton("main"),inventory);
-        check(resourcePlan.imgResourceFiles==4,"existing and new DFF TXD and IFP assets are assigned");
+        check(resourcePlan.imgResourceFiles==3&&resourcePlan.txdFiles==1,
+            "DFF and IFP assets are assigned to IMG while TXD is assigned to TEXDB");
+        check(find(resourcePlan,ModPackInstallPlan.TEXDB_IMPORT_PREFIX+"gta3")!=null,
+            "TXD gets a dedicated TEXDB import target");
         check(resourcePlan.imgContainerCount==2,"resources are grouped into two IMG containers");
         check(find(resourcePlan,ModPackInstallPlan.IMG_RESOURCE_PREFIX+"texdb/gta3.img")!=null,"vehicle model and texture target gta3.img");
         check(find(resourcePlan,ModPackInstallPlan.IMG_RESOURCE_PREFIX+"anim/anim.img")!=null,"animation targets anim.img");
         check(resourcePlan.inventoryEntries==3,"inventory entry count is reported");
-        check(resourcePlan.knownReplacements==3&&resourcePlan.plannedNewEntries==1,
-            "known replacements and new IMG entries are distinguished");
+        check(resourcePlan.knownReplacements==2&&resourcePlan.plannedNewEntries==1,
+            "known IMG replacements and new IMG entries are distinguished without counting TXD as IMG");
         check(resourcePlan.dffCandidates==2&&resourcePlan.txdCandidates==1&&resourcePlan.ifpCandidates==1,
             "detected DFF TXD and IFP candidates are counted separately");
         check(resourcePlan.skippedSelected==0,"vehicle DFF without a base name is planned as a new IMG entry");
@@ -100,18 +105,20 @@ public class ModPackInstallPlanTest {
         ));
         ModPackInstallPlan.Result directed=ModPackInstallPlan.build(
             authorDirectedSkins,Collections.singleton("main"),authorDirectedInventory);
-        check(directed.imgResourceFiles==3&&directed.knownReplacements==3,
-            "author folder instructions override generic Skins folder inference");
+        check(directed.imgResourceFiles==2&&directed.txdFiles==1&&directed.knownReplacements==2,
+            "author folder instructions route DFF to IMG and TXD to TEXDB");
         check(directed.imgContainerCount==2,"explicit GTA3 and GTA_INT hints produce two IMG targets");
         check(find(directed,ModPackInstallPlan.IMG_RESOURCE_PREFIX+"texdb/gta3.img")!=null,
-            "Replace In Gta3.img and Import To Gta3.txt both map to gta3.img");
+            "Replace In Gta3.img maps the DFF to gta3.img");
+        check(find(directed,ModPackInstallPlan.TEXDB_IMPORT_PREFIX+"gta3")!=null,
+            "Import To Gta3.txt maps the TXD to the gta3 TEXDB cache");
         check(find(directed,ModPackInstallPlan.IMG_RESOURCE_PREFIX+"texdb/gta_int.img")!=null,
             "Import To Gta_Int.txt maps to gta_int.img");
 
         ModPackInstallPlan.Result directedWithoutInventory=ModPackInstallPlan.build(
             authorDirectedSkins,Collections.singleton("main"),Collections.emptySet());
-        check(directedWithoutInventory.imgResourceFiles==3,
-            "explicit IMG folder names work even when the saved OBB inventory is empty");
+        check(directedWithoutInventory.imgResourceFiles==2&&directedWithoutInventory.txdFiles==1,
+            "explicit IMG and TEXDB folder names work even when the saved OBB inventory is empty");
         check(find(directedWithoutInventory,ModPackInstallPlan.IMG_RESOURCE_PREFIX+"texdb/gta3.img")!=null,
             "explicit GTA3 hint wins over generic Skins-to-player inference");
         check(find(directedWithoutInventory,ModPackInstallPlan.IMG_RESOURCE_PREFIX+"texdb/gta_int.img")!=null,
@@ -144,7 +151,8 @@ public class ModPackInstallPlanTest {
             e("Pack/texdb/gta_int.img/interior.dff",250)
         );
         ModPackInstallPlan.Result inferredPlan=ModPackInstallPlan.build(inferred,Collections.singleton("main"));
-        check(inferredPlan.imgResourceFiles==4,"new resources are assigned using explicit or recognized folder hints");
+        check(inferredPlan.imgResourceFiles==3&&inferredPlan.txdFiles==1,
+            "DFF/IFP use IMG hints while TXD uses the matching TEXDB cache");
         check(find(inferredPlan,ModPackInstallPlan.IMG_RESOURCE_PREFIX+"texdb/gta3.img")!=null,
             "Cars folder infers gta3.img for new vehicle assets");
         check(find(inferredPlan,ModPackInstallPlan.IMG_RESOURCE_PREFIX+"anim/anim.img")!=null,

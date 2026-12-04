@@ -6,6 +6,7 @@ import java.util.*;
 /** Maps supported mod resources to CLEO file-swap files or entries inside verified IMG containers. */
 final class ModPackInstallPlan {
     static final String IMG_RESOURCE_PREFIX="__img_patch__/";
+    static final String TEXDB_IMPORT_PREFIX="__texdb_import__/";
     static final class ArchiveEntry {
         final String path;
         final long size;
@@ -22,18 +23,18 @@ final class ModPackInstallPlan {
         final List<InstallItem> files;
         final int skippedSelected;
         final long totalBytes;
-        final int scriptFiles,fileSwapFiles,imgResourceFiles,imgContainerCount,dffFiles,txdFiles,ifpFiles;
+        final int scriptFiles,fileSwapFiles,imgResourceFiles,texdbImportFiles,imgContainerCount,dffFiles,txdFiles,ifpFiles;
         final int inventoryEntries,knownReplacements,plannedNewEntries,unmappedImgResources;
         final int dffCandidates,txdCandidates,ifpCandidates;
         final int textureSourceCandidates,missionScriptFiles;
         final List<String> unmappedSamples;
-        Result(List<InstallItem> files,int skipped,long bytes,int scripts,int swaps,int imgResources,int imgContainers,
+        Result(List<InstallItem> files,int skipped,long bytes,int scripts,int swaps,int imgResources,int texdbImports,int imgContainers,
                 int dffs,int txds,int ifps,int inventoryCount,int replacements,int additions,int unmapped,
                 int dffFound,int txdFound,int ifpFound,List<String> samples,
                 int textureSources,int missionScripts){
             this.files=Collections.unmodifiableList(new ArrayList<>(files));
             skippedSelected=skipped;totalBytes=bytes;scriptFiles=scripts;fileSwapFiles=swaps;
-            imgResourceFiles=imgResources;imgContainerCount=imgContainers;
+            imgResourceFiles=imgResources;texdbImportFiles=texdbImports;imgContainerCount=imgContainers;
             dffFiles=dffs;txdFiles=txds;ifpFiles=ifps;
             inventoryEntries=inventoryCount;knownReplacements=replacements;
             plannedNewEntries=additions;unmappedImgResources=unmapped;
@@ -50,12 +51,14 @@ final class ModPackInstallPlan {
                 "\nTexturas fuente pendientes de conversión: "+textureSourceCandidates+
                 "\nArchivos SCM/IMG de misión pendientes de compatibilidad: "+missionScriptFiles+
                 "\nEntradas IMG en inventario: "+inventoryEntries+
-                "\nRecursos asignados a IMG: "+imgResourceFiles+
+                "\nRecursos DFF/IFP asignados a IMG: "+imgResourceFiles+
+                "\nArchivos TXD asignados a TEXDB: "+txdFiles+
                 "\nCoincidencias para reemplazar: "+knownReplacements+
                 "\nRecursos nuevos/no inventariados para añadir: "+plannedNewEntries+
                 "\nRecursos gráficos sin destino seguro: "+unmappedImgResources+
                 (unmappedSamples.isEmpty()?"":"\nEjemplos sin destino: "+String.join(" · ",unmappedSamples))+
                 "\nContenedores IMG que se reconstruirán: "+imgContainerCount+
+                "\nArchivos TXD que se convertirán a TEXDB: "+texdbImportFiles+
                 "\nSustituciones directas TEXDB: "+fileSwapFiles+
                 "\nOtros archivos seleccionados omitidos: "+skippedSelected+
                 "\nTamaño de recursos del modpack: "+totalBytes+" bytes";
@@ -86,7 +89,7 @@ final class ModPackInstallPlan {
 
         List<InstallItem> result=new ArrayList<>();
         Set<String> targets=new HashSet<>(),sourcePaths=new HashSet<>(),imgContainers=new HashSet<>();
-        int skipped=0,scripts=0,swaps=0,imgResources=0,dffs=0,txds=0,ifps=0;
+        int skipped=0,scripts=0,swaps=0,imgResources=0,texdbImports=0,dffs=0,txds=0,ifps=0;
         int replacements=0,additions=0,unmapped=0,dffFound=0,txdFound=0,ifpFound=0;
         int textureSourceCandidates=0,missionScriptFiles=0;
         List<String> unmappedSamples=new ArrayList<>();
@@ -110,7 +113,8 @@ final class ModPackInstallPlan {
             String target=targetFor(normalized,module,scriptBases,inventory);
             if(target==null){
                 skipped++;
-                if(isImgResourceExtension(ModClassifier.leaf(normalized).toLowerCase(Locale.ROOT))){
+                if(isImgResourceExtension(ModClassifier.leaf(normalized).toLowerCase(Locale.ROOT)) ||
+                    ModClassifier.leaf(normalized).toLowerCase(Locale.ROOT).endsWith(".txd")){
                     unmapped++;
                     if(unmappedSamples.size()<8)unmappedSamples.add(normalized);
                 }
@@ -119,7 +123,8 @@ final class ModPackInstallPlan {
             if(entry.size<=0)throw new IOException("Archivo vacío o tamaño desconocido: "+original);
             if(entry.size>134217728L)throw new IOException("Una entrada supera el límite de 128 MiB: "+original);
             boolean imgResource=target.startsWith(IMG_RESOURCE_PREFIX);
-            String targetKey=imgResource?(target+"/"+ModClassifier.leaf(normalized)).toLowerCase(Locale.ROOT):target.toLowerCase(Locale.ROOT);
+            boolean texdbImport=target.startsWith(TEXDB_IMPORT_PREFIX);
+            String targetKey=(imgResource||texdbImport)?(target+"/"+ModClassifier.leaf(normalized)).toLowerCase(Locale.ROOT):target.toLowerCase(Locale.ROOT);
             String sourceKey=original.toLowerCase(Locale.ROOT);
             if(!targets.add(targetKey))throw new IOException("Dos archivos intentan ocupar el mismo destino/recurso: "+targetKey);
             if(!sourcePaths.add(sourceKey))throw new IOException("El archivo está duplicado dentro del paquete: "+original);
@@ -129,11 +134,11 @@ final class ModPackInstallPlan {
                 String lowerLeaf=ModClassifier.leaf(normalized).toLowerCase(Locale.ROOT);
                 String container=target.substring(IMG_RESOURCE_PREFIX.length());
                 if(lowerLeaf.endsWith(".dff"))dffs++;
-                else if(lowerLeaf.endsWith(".txd"))txds++;
                 else if(lowerLeaf.endsWith(".ifp"))ifps++;
                 if(inventoryContains(container,lowerLeaf,inventory))replacements++;
                 else additions++;
             }
+            else if(texdbImport){kind="TEXDB_IMPORT";texdbImports++;txds++;}
             else if(target.startsWith("texdb/")){kind="FILE_SWAP";swaps++;}
             else{kind="CLEO_SCRIPT";scripts++;}
             total+=entry.size;
@@ -141,7 +146,7 @@ final class ModPackInstallPlan {
             result.add(new InstallItem(original,target,module,kind,entry.size));
         }
         validateTextureGroups(result);
-        return new Result(result,skipped,total,scripts,swaps,imgResources,imgContainers.size(),
+        return new Result(result,skipped,total,scripts,swaps,imgResources,texdbImports,imgContainers.size(),
             dffs,txds,ifps,inventory.size(),replacements,additions,unmapped,dffFound,txdFound,ifpFound,
             unmappedSamples,textureSourceCandidates,missionScriptFiles);
     }
@@ -157,6 +162,14 @@ final class ModPackInstallPlan {
         }
         String leaf=ModClassifier.leaf(path);
         String lowerLeaf=leaf.toLowerCase(Locale.ROOT);
+        if(lowerLeaf.endsWith(".txd")){
+            if(!safeTxdName(leaf))return null;
+            String container=resolveImgContainer(path,leaf,inventory);
+            if(!container.startsWith("texdb/")||!container.endsWith(".img"))return null;
+            String cacheName=container.substring("texdb/".length(),container.length()-4);
+            if(!isSupportedTexdbCache(cacheName))return null;
+            return TEXDB_IMPORT_PREFIX+cacheName;
+        }
         if(isImgResourceExtension(lowerLeaf)){
             if(!safeImgName(leaf))return null;
             String container=resolveImgContainer(path,leaf,inventory);
@@ -274,7 +287,18 @@ final class ModPackInstallPlan {
     }
 
     private static boolean isImgResourceExtension(String name){
-        return name.endsWith(".dff")||name.endsWith(".txd")||name.endsWith(".ifp");
+        return name.endsWith(".dff")||name.endsWith(".ifp");
+    }
+
+    private static boolean safeTxdName(String name){
+        if(name==null||name.isEmpty()||name.equals(".")||name.equals("..")||
+            name.indexOf('/')>=0||name.indexOf('\\')>=0||name.indexOf(':')>=0)return false;
+        for(int i=0;i<name.length();i++)if(Character.isISOControl(name.charAt(i)))return false;
+        return name.getBytes(java.nio.charset.StandardCharsets.UTF_8).length<=255;
+    }
+
+    private static boolean isSupportedTexdbCache(String name){
+        return "gta3".equals(name)||"gta_int".equals(name)||"player".equals(name)||"cutscene".equals(name);
     }
 
     private static boolean supportedTextureMember(String member,String group){
