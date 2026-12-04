@@ -230,6 +230,9 @@ public class TexdbTxdImporterTest {
             Files.write(source.toPath(), txdBytes);
             File stage = new File(root, "stage");
             check(stage.mkdirs(), "stage folder created");
+            java.util.Set<String> baseNames = TexdbTxdImporter.readBaseTextureNames(obbRoot, "gta3", stage);
+            check(baseNames.contains("des_powerlines"),
+                "base TEXDB manifest names are available to the DFF texture resolver");
             TexdbTxdImporter.ensureAvailableSpace(stage, 1L, "gta3");
             boolean rejectsImpossibleCapacity = false;
             try {

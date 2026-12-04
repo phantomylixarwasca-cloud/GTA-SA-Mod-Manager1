@@ -75,7 +75,8 @@ final class ModPackInstaller {
             List<ModPackInstallPlan.ArchiveEntry> entries=scanZip(source);
             ModPackInstallPlan.Result plan=ModPackInstallPlan.build(entries,selectedModules,obbInventory);
             List<StagedItem> staged=extractZip(source,plan,stage);
-            TextureReferenceResolver.Result textureResolution=TextureReferenceResolver.resolve(staged);
+            TextureReferenceResolver.Result textureResolution=TextureReferenceResolver.resolve(staged,obbRoot,stage);
+            staged=omitDffsWithUnresolvedTextures(staged,textureResolution);
             staged=patchImgResources(staged,stage,obbRoot);
             staged=patchTexdbResources(staged,stage,obbRoot,textureResolution);
             validateStaged(staged);
@@ -145,7 +146,8 @@ final class ModPackInstaller {
                 if(actualTotal>MAX_TOTAL_BYTES)throw new IOException("El RAR supera 512 MiB extraídos.");
                 staged.add(new StagedItem(item,destination));
             }
-            TextureReferenceResolver.Result textureResolution=TextureReferenceResolver.resolve(staged);
+            TextureReferenceResolver.Result textureResolution=TextureReferenceResolver.resolve(staged,obbRoot,stage);
+            staged=omitDffsWithUnresolvedTextures(staged,textureResolution);
             staged=patchImgResources(staged,stage,obbRoot);
             staged=patchTexdbResources(staged,stage,obbRoot,textureResolution);
             validateStaged(staged);
@@ -154,6 +156,22 @@ final class ModPackInstaller {
         }finally{
             if(!success)deleteTree(stage.toPath());
         }
+    }
+
+    private static List<StagedItem> omitDffsWithUnresolvedTextures(List<StagedItem> staged,
+            TextureReferenceResolver.Result textureResolution) {
+        if (staged == null || staged.isEmpty() || textureResolution == null ||
+                textureResolution.skippedDffPaths.isEmpty()) return staged;
+        List<StagedItem> retained = new ArrayList<>(staged.size());
+        for (StagedItem item : staged) {
+            if (item != null && item.item != null && "IMG_RESOURCE".equals(item.item.kind) &&
+                    ModClassifier.leaf(item.item.archivePath).toLowerCase(Locale.ROOT).endsWith(".dff") &&
+                    textureResolution.shouldSkipDff(item.item.archivePath)) {
+                continue;
+            }
+            retained.add(item);
+        }
+        return retained;
     }
 
     private static List<StagedItem> patchImgResources(List<StagedItem> staged,File stage,File obbRoot)throws IOException{

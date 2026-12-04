@@ -91,8 +91,8 @@ final class TexdbTxdImporter {
         if (!baseDir.mkdirs() && !baseDir.isDirectory()) throw new IOException("No se pudo crear la carpeta temporal TEXDB.");
         if (!outputDir.mkdirs() && !outputDir.isDirectory()) throw new IOException("No se pudo crear la salida temporal TEXDB.");
 
-        extractCacheFromObb(obbRoot, cacheName, baseDir);
         File manifestFile = new File(baseDir, cacheName + ".txt");
+        if (!manifestFile.isFile()) extractCacheFromObb(obbRoot, cacheName, baseDir);
         if (!manifestFile.isFile()) throw new IOException("El OBB no contiene " + cacheName + ".txt dentro de texdb.");
 
         List<String> originalLines = Files.readAllLines(manifestFile.toPath(), StandardCharsets.UTF_8);
@@ -209,6 +209,37 @@ final class TexdbTxdImporter {
             if (failure instanceof IOException) throw (IOException)failure;
             throw new IOException("Falló la conversión TXD a TEXDB: " + failure.getMessage(), failure);
         }
+    }
+
+    /**
+     * Reads the original TEXDB manifest once so the DFF resolver can distinguish
+     * a missing modpack texture from a texture already supplied by the game.
+     * The extracted cache directory is reused by patchFromObb later in the same stage.
+     */
+    static java.util.Set<String> readBaseTextureNames(File obbRoot, String cacheName,
+            File stageRoot) throws IOException {
+        if (obbRoot == null || !obbRoot.isDirectory())
+            throw new IOException("No se encontró la carpeta OBB para leer la caché TEXDB.");
+        if (!isSafeCacheName(cacheName))
+            throw new IOException("Nombre de caché TEXDB no autorizado: " + cacheName);
+        if (stageRoot == null)
+            throw new IOException("No está disponible la carpeta temporal para revisar TEXDB.");
+        File baseDir = new File(stageRoot, "texdb-base-" + cacheName);
+        if (!baseDir.mkdirs() && !baseDir.isDirectory())
+            throw new IOException("No se pudo crear la carpeta temporal TEXDB.");
+        File manifestFile = new File(baseDir, cacheName + ".txt");
+        if (!manifestFile.isFile()) extractCacheFromObb(obbRoot, cacheName, baseDir);
+        if (!manifestFile.isFile())
+            throw new IOException("El OBB no contiene " + cacheName + ".txt dentro de texdb.");
+        List<ManifestEntry> manifest = parseManifest(
+            Files.readAllLines(manifestFile.toPath(), StandardCharsets.UTF_8));
+        if (manifest.isEmpty() || manifest.size() > MAX_TEXTURES)
+            throw new IOException("El manifiesto TEXDB " + cacheName + " está vacío o supera el límite de entradas.");
+        java.util.Set<String> names = new java.util.LinkedHashSet<>();
+        for (ManifestEntry entry : manifest)
+            if (entry.name != null && !entry.name.trim().isEmpty())
+                names.add(entry.name.toLowerCase(Locale.ROOT));
+        return java.util.Collections.unmodifiableSet(names);
     }
 
     private static void extractCacheFromObb(File obbRoot, String cacheName, File destination) throws IOException {

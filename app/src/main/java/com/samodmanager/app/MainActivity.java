@@ -622,7 +622,7 @@ public class MainActivity extends Activity {
             (exists?"\nLa carpeta de destino ya existe.":"\nLa carpeta no existe; se creará al instalar.")+
             "\n\nREQUISITO: CLEO Android con soporte file-swap debe estar instalado y activo. Esta operación no instala la biblioteca CLEO. Los scripts se copian por extensión y ubicación; no se validan sus opcodes ni dependencias."+
             resourceNote+
-            "\n\nLos DFF/IFP se integran en copias reconstruidas de los IMG. Los TXD/PNG se convierten y se importan en TEXDB. Los OBB y archivos originales permanecen intactos."+
+            "\n\nLos DFF/IFP compatibles se integran en copias reconstruidas de los IMG. Los modelos DFF con texturas ausentes se omiten para evitar modelos blancos. Los TXD/PNG se convierten y se importan en TEXDB. Los OBB y archivos originales permanecen intactos."+
             "\n\nSe hará copia de seguridad de cada archivo que vaya a reemplazarse. Cierra GTA San Andreas antes de continuar.";
         new AlertDialog.Builder(this).setTitle("Confirmar instalación automática").setMessage(message)
             .setNegativeButton("Cancelar",(d,w)->prepared.cleanup())
