@@ -38,6 +38,7 @@ public class ModPackInstallPlanTest {
         check(find(main,ModPackInstallPlan.IMG_RESOURCE_PREFIX+"texdb/gta3.img")!=null,
             "Cars DFF and TXD are staged for IMG integration rather than copied loose into AML/CLEO");
         check(main.imgResourceFiles==1,"vehicle DFF is assigned to gta3.img");
+        System.out.println("PLAN DEBUG: "+main.summary());
         check(main.txdFiles==1&&main.pngFiles==1&&main.texdbImportFiles==2&&find(main,ModPackInstallPlan.TEXDB_IMPORT_PREFIX+"gta3")!=null,
             "vehicle TXD and explicit PNG source are routed to the gta3 TEXDB importer instead of IMG");
         check(main.skippedSelected>=1,"unsupported main resources counted");
