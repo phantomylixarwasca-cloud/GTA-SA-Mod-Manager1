@@ -8,6 +8,14 @@ Version 0.7.1 fixes destination inference for explicit mod-author folder names s
 
 The Android debug APK is built on standard public GitHub-hosted Linux runners; see Actions artifacts. Unofficial project; not affiliated with Rockstar Games.
 
+## 0.7.5 — Dynamic TEXDB storage capacity
+
+Removes the arbitrary 1 GiB converted-texture budget. The importer now checks actual usable storage incrementally before appending texture data and again before writing the final manifest, TOCs and optional thumbnails. It also checks available storage before copying each base DAT file. If storage is insufficient, preparation stops with the required and available space reported; original GTA SA OBB/cache files remain untouched.
+
+A hard format boundary remains: each mobile TEXDB DAT is limited to 2 GiB because its TOC uses signed 32-bit offsets and a negative value represents a missing texture. This is a file-format/indexing constraint, not an arbitrary storage budget. ZIP/RAR source staging retains its separate decompression safety limits.
+
+The CI debug APK is published as `SA-Mod-Manager-0.7.5-debug.apk`.
+
 ## 0.7.4 — Per-GPU TEXDB size accounting
 
 The TXD importer now applies its 1 GiB conversion budget independently to each GPU cache variant (.dxt, .etc, .pvr). The same texture record is written once per variant, so multiplying the budget calculation by the number of variants incorrectly rejected otherwise-valid multi-variant modpacks. Each DAT file still retains its independent 2 GiB safety limit, and all available GPU variants are preserved.
