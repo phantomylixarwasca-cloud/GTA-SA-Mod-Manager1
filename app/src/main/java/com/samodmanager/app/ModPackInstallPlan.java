@@ -167,7 +167,7 @@ final class ModPackInstallPlan {
         String lowerLeaf=leaf.toLowerCase(Locale.ROOT);
         if(lowerLeaf.endsWith(".png")){
             String cacheName=resolvePngCache(path);
-            if(cacheName.isEmpty()||!safeTextureName(leaf))return null;
+            if(cacheName.isEmpty()||!safeTextureName(stem(leaf)))return null;
             return TEXDB_IMPORT_PREFIX+cacheName;
         }
         if(lowerLeaf.endsWith(".txd")){
@@ -208,10 +208,14 @@ final class ModPackInstallPlan {
         String[] parts=path.split("/");
         Set<String> hints=new HashSet<>();
         for(String part:parts)hints.add(compact(part));
+        boolean explicitGta3=false,explicitGtaInt=false;
         for(String hint:hints){
-            if(hint.contains("importtogtaint"))return "gta_int";
-            if(hint.contains("importtogta3"))return "gta3";
+            if(hint.contains("importtogtaint"))explicitGtaInt=true;
+            if(hint.contains("importtogta3"))explicitGta3=true;
         }
+        if(explicitGta3&&explicitGtaInt)return "";
+        if(explicitGtaInt)return "gta_int";
+        if(explicitGta3)return "gta3";
         if(hasAny(hints,"newradar")&&hasAny(hints,"importtotxd"))return "gta3";
         if(hasAny(hints,"newradar","bills","18bills","magazines","18magazines","muralinthegrovestreet","18muralinthegrovestreet","grovestreet"))return "gta3";
         if(hasAny(hints,"paintings","18paintings","pokerscreen","18pokerscreen","realtextureforsexshop","sexshop","hdtextureforcjhouse"))return "gta_int";
