@@ -1,7 +1,7 @@
 name: Android APK
 on:
   push:
-    branches: [main, feature/direct-storage-0.3.8, feature/0.3.9-diagnostics-modloader, feature/modpack-modules-savegames-0.4.0, feature/savegame-discovery-0.4.1, feature/savegame-manager-0.4.2, feature/automatic-mod-installer-0.5.0, feature/img-resource-installer-0.6.0, feature/img-add-new-resources-0.7.0, feature/img-add-new-resources-0.7.1, feature/texdb-txd-import-0.7.2, feature/dff-texture-resolver-0.7.6, fix/modpack-install-paths-0.7.9]
+    branches: [main, feature/direct-storage-0.3.8, feature/0.3.9-diagnostics-modloader, feature/modpack-modules-savegames-0.4.0, feature/savegame-discovery-0.4.1, feature/savegame-manager-0.4.2, feature/automatic-mod-installer-0.5.0, feature/img-resource-installer-0.6.0, feature/img-add-new-resources-0.7.0, feature/img-add-new-resources-0.7.1, feature/texdb-txd-import-0.7.2, feature/dff-texture-resolver-0.7.6, fix/modpack-install-paths-0.7.9, fix/obb-auto-inventory-0.8.0]
   workflow_dispatch:
 permissions:
   actions: read
@@ -38,12 +38,13 @@ jobs:
       - name: Test archive formats and IMG parsers
         run: |
           mkdir -p /tmp/mod-tests
-          javac -encoding UTF-8 -d /tmp/mod-tests app/src/main/java/com/samodmanager/app/ArchiveFormat.java tests/ArchiveFormatTest.java app/src/main/java/com/samodmanager/app/ModClassifier.java tests/ModClassifierTest.java app/src/main/java/com/samodmanager/app/ImgV2Inspector.java tests/ImgV2InspectorTest.java app/src/main/java/com/samodmanager/app/ModPackageAnalyzer.java tests/ModPackageAnalyzerTest.java app/src/main/java/com/samodmanager/app/ModLoaderProbe.java tests/ModLoaderProbeTest.java app/src/main/java/com/samodmanager/app/ModPackStructureAnalyzer.java tests/ModPackStructureAnalyzerTest.java app/src/main/java/com/samodmanager/app/SaveGameProbe.java tests/SaveGameProbeTest.java app/src/main/java/com/samodmanager/app/SaveGameManager.java tests/SaveGameManagerTest.java app/src/main/java/com/samodmanager/app/ModPackInstallPlan.java tests/ModPackInstallPlanTest.java app/src/main/java/com/samodmanager/app/ImgV2Patcher.java tests/ImgV2PatcherTest.java app/src/main/java/com/samodmanager/app/DffTextureReferenceAnalyzer.java app/src/main/java/com/samodmanager/app/TextureReferenceResolver.java app/src/main/java/com/samodmanager/app/PngTextureDecoder.java app/src/main/java/com/samodmanager/app/RenderWareTxdDecoder.java app/src/main/java/com/samodmanager/app/TexdbTxdImporter.java tests/DffTextureReferenceAnalyzerTest.java tests/ModPackInstallerTestStub.java tests/TextureReferenceResolverTest.java tests/PngTextureDecoderTest.java tests/TexdbTxdImporterTest.java tests/TexdbPngImportTest.java
+          javac -encoding UTF-8 -d /tmp/mod-tests app/src/main/java/com/samodmanager/app/ArchiveFormat.java tests/ArchiveFormatTest.java app/src/main/java/com/samodmanager/app/ModClassifier.java tests/ModClassifierTest.java app/src/main/java/com/samodmanager/app/ImgV2Inspector.java tests/ImgV2InspectorTest.java app/src/main/java/com/samodmanager/app/ModPackageAnalyzer.java tests/ModPackageAnalyzerTest.java app/src/main/java/com/samodmanager/app/ModLoaderProbe.java tests/ModLoaderProbeTest.java app/src/main/java/com/samodmanager/app/StorageProbe.java tests/StorageProbeTest.java app/src/main/java/com/samodmanager/app/ModPackStructureAnalyzer.java tests/ModPackStructureAnalyzerTest.java app/src/main/java/com/samodmanager/app/SaveGameProbe.java tests/SaveGameProbeTest.java app/src/main/java/com/samodmanager/app/SaveGameManager.java tests/SaveGameManagerTest.java app/src/main/java/com/samodmanager/app/ModPackInstallPlan.java tests/ModPackInstallPlanTest.java app/src/main/java/com/samodmanager/app/ImgV2Patcher.java tests/ImgV2PatcherTest.java app/src/main/java/com/samodmanager/app/DffTextureReferenceAnalyzer.java app/src/main/java/com/samodmanager/app/TextureReferenceResolver.java app/src/main/java/com/samodmanager/app/PngTextureDecoder.java app/src/main/java/com/samodmanager/app/RenderWareTxdDecoder.java app/src/main/java/com/samodmanager/app/TexdbTxdImporter.java tests/DffTextureReferenceAnalyzerTest.java tests/ModPackInstallerTestStub.java tests/TextureReferenceResolverTest.java tests/PngTextureDecoderTest.java tests/TexdbTxdImporterTest.java tests/TexdbPngImportTest.java
           java -cp /tmp/mod-tests com.samodmanager.app.ArchiveFormatTest
           java -cp /tmp/mod-tests com.samodmanager.app.ModClassifierTest
           java -cp /tmp/mod-tests com.samodmanager.app.ImgV2InspectorTest
           java -cp /tmp/mod-tests com.samodmanager.app.ModPackageAnalyzerTest
           java -cp /tmp/mod-tests com.samodmanager.app.ModLoaderProbeTest
+          java -cp /tmp/mod-tests com.samodmanager.app.StorageProbeTest
           java -cp /tmp/mod-tests com.samodmanager.app.ModPackStructureAnalyzerTest
           java -cp /tmp/mod-tests com.samodmanager.app.SaveGameProbeTest
           java -cp /tmp/mod-tests com.samodmanager.app.SaveGameManagerTest
@@ -57,9 +58,9 @@ jobs:
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
       - name: Name APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk SA-Mod-Manager-0.7.9-debug.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk SA-Mod-Manager-0.8.0-debug.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: SA-Mod-Manager-0.7.9
+          name: SA-Mod-Manager-0.8.0
           path: SA-Mod-Manager-0.7.9-debug.apk
           retention-days: 7
