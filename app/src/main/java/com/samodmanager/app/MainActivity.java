@@ -944,12 +944,15 @@ public class MainActivity extends Activity {
         String infoSection=informational==0?"":"Material informativo — se omite de la instalación:\n"+infoList+(informational>50?"… y "+(informational-50)+" archivos informativos más.\n":"")+"\n";
         Set<String> obbInventory=loadObbInventory();
         String inventoryWarning="";
-        try{obbInventory=ensureObbInventory();}
-        catch(IOException scanError){
-            inventoryWarning="\n\nNo se pudo validar automáticamente el inventario OBB: "+scanError.getMessage();
+        if(!rwAssets.isEmpty()){
+            try{obbInventory=ensureObbInventory();}
+            catch(IOException scanError){
+                inventoryWarning="\n\nNo se pudo validar automáticamente el inventario OBB: "+scanError.getMessage();
+            }
         }
+        String destinationIntro=obbInventory.isEmpty()?"Destinos orientativos, no verificados contra el juego.":"Destinos comparados contra el inventario IMG del juego.";
         String modelAnalysis=ModPackageAnalyzer.analyze(rwAssets,obbInventory)+inventoryWarning;
-        m.put("preview",flags+"\n"+structureReport+infoSection+"Destinos orientativos, no verificados contra el juego.\n\n"+preview+"\n"+modelAnalysis);
+        m.put("preview",flags+"\n"+structureReport+infoSection+destinationIntro\n\n"+preview+"\n"+modelAnalysis);
         return m;
     }
 
@@ -1104,10 +1107,13 @@ public class MainActivity extends Activity {
                 String infoSection=informational==0?"":"Material informativo — se omite de la instalación:\n"+infoList+(informational>50?"… y "+(informational-50)+" archivos informativos más.\n":"")+"\n";
                 Set<String> obbInventory=loadObbInventory();
         String inventoryWarning="";
-        try{obbInventory=ensureObbInventory();}
-        catch(IOException scanError){
-            inventoryWarning="\n\nNo se pudo validar automáticamente el inventario OBB: "+scanError.getMessage();
+        if(!rwAssets.isEmpty()){
+            try{obbInventory=ensureObbInventory();}
+            catch(IOException scanError){
+                inventoryWarning="\n\nNo se pudo validar automáticamente el inventario OBB: "+scanError.getMessage();
+            }
         }
+        String destinationIntro=obbInventory.isEmpty()?"Destinos orientativos, no verificados contra el juego.":"Destinos comparados contra el inventario IMG del juego.";
         String modelAnalysis=ModPackageAnalyzer.analyze(rwAssets,obbInventory)+inventoryWarning;
                 m.put("preview",flags+"\n"+structureReport+"RAR leído sin extraer archivos al almacenamiento.\nSe procesaron los datos de forma controlada para identificar cabeceras; no se modificó GTA SA.\n\n"+infoSection+preview+"\n"+modelAnalysis);
                 return m;
