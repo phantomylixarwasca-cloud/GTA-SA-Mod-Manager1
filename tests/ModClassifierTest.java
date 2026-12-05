@@ -44,6 +44,22 @@ public class ModClassifierTest {
             "radar alpha PNGs are recognized as source textures");
         check(ModClassifier.classify("Pack/Optional/New Radar/Import To GTA3.TXT (Without Alpha)/radar02.png",new byte[0]).destination.contains("texdb/gta3.img"),
             "radar GTA3 import instructions provide the suggested base");
+        ModClassifier.Result skinDff=ModClassifier.classify(
+            "GtasaMobile18+ModPack/Skins/Replace In Gta3.img/fam1.dff",rw(16));
+        check(skinDff.destination.equals("texdb/gta3.img / fam1.dff"),
+            "Replace In Gta3.img author folder maps a skin DFF to gta3.img");
+        check(skinDff.confidence.equals("PROBABLE"),
+            "explicit skin DFF container is recognized without an OBB inventory");
+        ModClassifier.Result skinTxd=ModClassifier.classify(
+            "GtasaMobile18+ModPack/Skins/Import To Gta3.txt/fam1.txd",rw(22));
+        check(skinTxd.destination.contains("texdb/gta3.img"),
+            "Import To Gta3.txt author folder provides the TXD TEXDB target");
+        check(skinTxd.confidence.equals("REVISAR"),
+            "TXD remains review-only until TEXDB conversion and cache validation");
+        ModClassifier.Result interiorDff=ModClassifier.classify(
+            "GtasaMobile18+ModPack/Import To Gta_Int.txt/interior.dff",rw(16));
+        check(interiorDff.destination.equals("texdb/gta_int.img / interior.dff"),
+            "Import To Gta_Int.txt maps an interior DFF to gta_int.img");
         check(ModClassifier.classify("mod/preview/wall1.png",new byte[0]).confidence.equals("INFO"),"preview image excluded");
         check(ModClassifier.classify("mod/textures/normal.dds",new byte[0]).category.equals("Textura fuente"),"DDS source texture");
         check(ModClassifier.classify("pack/Photos/gameplay.jpg",new byte[0]).confidence.equals("SKIP"),"Photos images excluded completely");
