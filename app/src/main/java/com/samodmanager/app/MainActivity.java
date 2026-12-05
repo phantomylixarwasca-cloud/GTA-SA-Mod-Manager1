@@ -340,12 +340,17 @@ public class MainActivity extends Activity {
         if(obbRoot==null||!obbRoot.isDirectory())
             throw new IOException("No se encontró un OBB legible de GTA SA en Android_unprotected/obb ni Android/obb.");
         Set<String> inventory=loadObbInventory();
-        if(!StorageProbe.hasContainerEntries(inventory,"texdb/gta3.img")){
+        boolean completeInventory=StorageProbe.hasContainerEntries(inventory,"texdb/gta3.img")&&
+            StorageProbe.hasContainerEntries(inventory,"texdb/gta_int.img")&&
+            StorageProbe.hasContainerEntries(inventory,"texdb/player.img");
+        if(!completeInventory){
             int userId=android.os.Process.myUid()/100000;
             String report=StorageProbe.scanObb(userId);
             inventory=StorageProbe.parseInventoryReport(report);
-            if(!StorageProbe.hasContainerEntries(inventory,"texdb/gta3.img"))
-                throw new IOException("El escaneo OBB terminó, pero no encontró entradas válidas en texdb/gta3.img.");
+            if(!StorageProbe.hasContainerEntries(inventory,"texdb/gta3.img")||
+                !StorageProbe.hasContainerEntries(inventory,"texdb/gta_int.img")||
+                !StorageProbe.hasContainerEntries(inventory,"texdb/player.img"))
+                throw new IOException("El escaneo OBB no encontró todos los contenedores base necesarios: gta3.img, gta_int.img y player.img.");
             JSONArray saved=new JSONArray();
             for(String value:inventory)saved.put(value);
             boolean committed=getPreferences(0).edit()
