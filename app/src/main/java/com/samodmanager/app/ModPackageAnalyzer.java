@@ -92,7 +92,7 @@ final class ModPackageAnalyzer {
         }
         boolean hasInventory=inventory!=null&&!inventory.isEmpty();
         if(!hasInventory){
-            out.append("Inventario OBB: no disponible. Pulsa «Analizar OBB e IMG internos» antes de importar para comparar nombres originales.\n");
+            out.append("Inventario OBB: no disponible. Pulsa «Actualizar análisis contra OBB» en la tarjeta del mod para volver a comparar los nombres originales.\n");
         }else{
             out.append("Inventario OBB local: ").append(inventory.size()).append(" entradas registradas.\n");
         }
