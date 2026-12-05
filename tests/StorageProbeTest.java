@@ -9,10 +9,10 @@ public class StorageProbeTest {
     }
 
     public static void main(String[] args)throws Exception{
-        String report="OBB scan\\n"+
-            "@@SAMM_INV_COUNT@@2\\n"+
-            "@@SAMM_INV@@texdb/gta3.img|bfori.dff\\n"+
-            "@@SAMM_INV@@texdb/gta3.img|bfybe.dff\\n";
+        String report="OBB scan\n"+
+            "@@SAMM_INV_COUNT@@2\n"+
+            "@@SAMM_INV@@texdb/gta3.img|bfori.dff\n"+
+            "@@SAMM_INV@@texdb/gta3.img|bfybe.dff\n";
         Set<String> inventory=StorageProbe.parseInventoryReport(report);
         check(inventory.size()==2,"both IMG resource records are parsed");
         check(StorageProbe.hasContainerEntries(inventory,"texdb/gta3.img"),
@@ -22,14 +22,14 @@ public class StorageProbeTest {
 
         boolean mismatch=false;
         try{
-            StorageProbe.parseInventoryReport("@@SAMM_INV_COUNT@@2\\n"+
-                "@@SAMM_INV@@texdb/gta3.img|bfori.dff\\n");
+            StorageProbe.parseInventoryReport("@@SAMM_INV_COUNT@@2\n"+
+                "@@SAMM_INV@@texdb/gta3.img|bfori.dff\n");
         }catch(IOException expected){mismatch=true;}
         check(mismatch,"truncated inventory is rejected");
 
         boolean missingCount=false;
         try{
-            StorageProbe.parseInventoryReport("@@SAMM_INV@@texdb/gta3.img|bfori.dff\\n");
+            StorageProbe.parseInventoryReport("@@SAMM_INV@@texdb/gta3.img|bfori.dff\n");
         }catch(IOException expected){missingCount=true;}
         check(missingCount,"reports without a declared inventory count are rejected");
 
