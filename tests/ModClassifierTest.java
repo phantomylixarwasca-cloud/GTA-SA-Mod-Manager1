@@ -67,6 +67,6 @@ public class ModClassifierTest {
         check(ModClassifier.classify("pack/Save Games/GTASAsf1.b",new byte[0]).confidence.equals("SAVE"),"savegame detected in save folder");
         check(ModClassifier.classify("GTASAsf2.b",new byte[0]).confidence.equals("SAVE"),"standard GTA save filename detected");
         check(ModClassifier.classify("pack/saves/readme.txt",new byte[0]).confidence.equals("INFO"),"documentation in save folder is not a savegame");
-        System.out.println("35 classifier cases passed");
+        System.out.println("40 classifier cases passed");
     }
 }
