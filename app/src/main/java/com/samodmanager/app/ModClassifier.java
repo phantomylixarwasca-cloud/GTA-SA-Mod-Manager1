@@ -52,8 +52,8 @@ final class ModClassifier {
         String lower=name.toLowerCase(Locale.ROOT).trim();
         String compact=lower.replaceAll("[^a-z0-9]","");
         switch(lower){
-            case "anim": case "anim.img": return "anim/anim.img";
-            case "cuts": case "cuts.img": return "anim/cuts.img";
+            case "anim.img": return "anim/anim.img";
+            case "cuts.img": return "anim/cuts.img";
             case "gta3": case "gta3.img": case "gta3.txt": return "texdb/gta3.img";
             case "gta_int": case "gta_int.img": case "gta_int.txt": return "texdb/gta_int.img";
             case "player": case "player.img": return "texdb/player.img";
