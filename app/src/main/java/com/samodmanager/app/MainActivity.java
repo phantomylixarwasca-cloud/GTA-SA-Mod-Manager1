@@ -508,7 +508,7 @@ public class MainActivity extends Activity {
                 visible.append("\nInventario IMG ").append(committed?"actualizado y guardado: ":"leído, pero no guardado: ")
                     .append(inventory.size()).append(" recursos de los contenedores Android compatibles.\n");
             }else{
-                visible.append("\\nAviso: inventario OBB incompleto (").append(inventory.size())
+                visible.append("\nAviso: inventario OBB incompleto (").append(inventory.size())
                     .append(" de ").append(inventoryCount).append("). No se guardó para evitar comparaciones incorrectas.\n");
             }
         }
@@ -957,7 +957,7 @@ public class MainActivity extends Activity {
         }
         String destinationIntro=obbInventory.isEmpty()?"Destinos orientativos, no verificados contra el juego.":"Destinos comparados contra el inventario IMG del juego.";
         String modelAnalysis=ModPackageAnalyzer.analyze(rwAssets,obbInventory)+inventoryWarning;
-        m.put("preview",flags+"\n"+structureReport+infoSection+destinationIntro\n\n"+preview+"\n"+modelAnalysis);
+        m.put("preview",flags+"\n"+structureReport+infoSection+destinationIntro+"\n\n"+preview+"\n"+modelAnalysis);
         return m;
     }
 
@@ -1120,7 +1120,7 @@ public class MainActivity extends Activity {
         }
         String destinationIntro=obbInventory.isEmpty()?"Destinos orientativos, no verificados contra el juego.":"Destinos comparados contra el inventario IMG del juego.";
         String modelAnalysis=ModPackageAnalyzer.analyze(rwAssets,obbInventory)+inventoryWarning;
-                m.put("preview",flags+"\n"+structureReport+"RAR leído sin extraer archivos al almacenamiento.\nSe procesaron los datos de forma controlada para identificar cabeceras; no se modificó GTA SA.\n\n"+infoSection+preview+"\n"+modelAnalysis);
+                m.put("preview",flags+"\n"+structureReport+"RAR leído sin extraer archivos al almacenamiento.\nSe procesaron los datos de forma controlada para identificar cabeceras; no se modificó GTA SA.\n\n"+destinationIntro+"\n\n"+infoSection+preview+"\n"+modelAnalysis);
                 return m;
             }
         }catch(IOException e){
