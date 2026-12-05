@@ -49,20 +49,32 @@ final class ModClassifier {
     }
     static boolean has(String[] parts,String value){for(int i=0;i<parts.length-1;i++)if(parts[i].equals(value))return true;return false;}
     static String canonicalImg(String name){
-        switch(name.toLowerCase(Locale.ROOT)){
+        String lower=name.toLowerCase(Locale.ROOT).trim();
+        String compact=lower.replaceAll("[^a-z0-9]","");
+        switch(lower){
             case "anim": case "anim.img": return "anim/anim.img";
             case "cuts": case "cuts.img": return "anim/cuts.img";
-            case "gta3": case "gta3.img": return "texdb/gta3.img";
-            case "gta_int": case "gta_int.img": return "texdb/gta_int.img";
+            case "gta3": case "gta3.img": case "gta3.txt": return "texdb/gta3.img";
+            case "gta_int": case "gta_int.img": case "gta_int.txt": return "texdb/gta_int.img";
             case "player": case "player.img": return "texdb/player.img";
             case "cutscene": case "cutscene.img": return "texdb/cutscene.img";
-            default: return "";
+            default:
+                // The source modpack uses instruction-folder names such as
+                // "Replace In Gta3.img" and "Import To Gta3.txt".
+                if(compact.contains("gta3img")||compact.contains("gta3txt"))return "texdb/gta3.img";
+                if(compact.contains("gtaintimg")||compact.contains("gtainttxt"))return "texdb/gta_int.img";
+                if(compact.equals("animimg"))return "anim/anim.img";
+                if(compact.equals("cutsimg"))return "anim/cuts.img";
+                if(compact.contains("playerimg"))return "texdb/player.img";
+                if(compact.contains("cutsceneimg"))return "texdb/cutscene.img";
+                return "";
         }
     }
     static String container(String[] parts){
         String found="";
-        for(int i=0;i<parts.length-1;i++)if(IMG.contains(parts[i])){
+        for(int i=0;i<parts.length-1;i++){
             String v=canonicalImg(parts[i]);
+            if(v.isEmpty())continue;
             if(!found.isEmpty()&&!found.equals(v))return "";
             found=v;
         }
@@ -132,8 +144,15 @@ final class ModClassifier {
             if(!rw(header,0x10)&&!rw(header,0x2b))return result("Modelo DFF","Sin confirmar","REVISAR","Cabecera RenderWare no reconocida");
             return result("Modelo DFF",img.isEmpty()?"Comparar con inventario de IMG Android":img+" / "+n,img.isEmpty()?"REVISAR":"PROBABLE",img.isEmpty()?"El nombre no identifica por sí solo el contenedor":"Contenedor Android identificado; comprobar que la entrada base exista");
         }
-        if(n.endsWith(".txd"))
-            return result("Textura TXD","Importar a texdb / identificar base","REVISAR",rw(header,0x16)?"Diccionario RenderWare; comprobar plataforma":"Cabecera no reconocida");
+        if(n.endsWith(".txd")){
+            String base=textureBaseHint(parts);
+            String destination=base.isEmpty()?"Importar a TEXDB / identificar base":
+                "Importar / convertir a TEXDB · base sugerida: "+base;
+            String reason=rw(header,0x16)
+                ?"Diccionario RenderWare TXD coherente; requiere importación/conversión al formato TEXDB Android"
+                :"Cabecera TXD no reconocida; no se debe importar hasta validarla";
+            return result("Textura TXD",destination,"REVISAR",reason);
+        }
         if(n.endsWith(".png")||n.endsWith(".bmp")||n.endsWith(".jpg")||n.endsWith(".jpeg")||
             n.endsWith(".webp")||n.endsWith(".gif")||n.endsWith(".dds")||n.endsWith(".tga")||
             n.endsWith(".tif")||n.endsWith(".tiff")){
