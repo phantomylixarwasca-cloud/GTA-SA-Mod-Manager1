@@ -196,6 +196,33 @@ final class StorageProbe {
         return out.toString();
     }
 
+    static Set<String> parseInventoryReport(String report)throws IOException{
+        if(report==null)throw new IOException("El análisis OBB no devolvió un informe.");
+        Set<String> records=new LinkedHashSet<>();
+        int declared=-1;
+        for(String line:report.split("\\n")){
+            if(line.startsWith("@@SAMM_INV_COUNT@@")){
+                try{declared=Integer.parseInt(line.substring("@@SAMM_INV_COUNT@@".length()).trim());}
+                catch(NumberFormatException e){throw new IOException("El contador del inventario OBB no es válido.",e);}
+            }else if(line.startsWith("@@SAMM_INV@@")){
+                String value=line.substring("@@SAMM_INV@@".length()).trim();
+                int split=value.indexOf('|');
+                if(split>0&&split<value.length()-1)records.add(value);
+            }
+        }
+        if(declared<0)throw new IOException("El informe OBB no contiene el contador de inventario.");
+        if(records.size()!=declared)
+            throw new IOException("Inventario OBB incompleto: "+records.size()+" de "+declared+" entradas.");
+        return records;
+    }
+
+    static boolean hasContainerEntries(Set<String> inventory,String container){
+        if(inventory==null||container==null||container.isEmpty())return false;
+        String prefix=container+"|";
+        for(String record:inventory)if(record!=null&&record.startsWith(prefix))return true;
+        return false;
+    }
+
     private static String inventoryContainer(String path){
         if(path==null)return "";
         String normalized=path.replace('\\','/').toLowerCase(Locale.ROOT);
