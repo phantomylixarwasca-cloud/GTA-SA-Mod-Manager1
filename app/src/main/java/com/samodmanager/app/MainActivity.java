@@ -500,11 +500,11 @@ public class MainActivity extends Activity {
                 for(String value:inventory)saved.put(value);
                 boolean committed=getPreferences(0).edit().putString("obbInventory",saved.toString())
                     .putLong("obbInventoryAt",System.currentTimeMillis()).commit();
-                visible.append("\\nInventario IMG ").append(committed?"actualizado y guardado: ":"leído, pero no guardado: ")
-                    .append(inventory.size()).append(" recursos de los contenedores Android compatibles.\\n");
+                visible.append("\nInventario IMG ").append(committed?"actualizado y guardado: ":"leído, pero no guardado: ")
+                    .append(inventory.size()).append(" recursos de los contenedores Android compatibles.\n");
             }else{
                 visible.append("\\nAviso: inventario OBB incompleto (").append(inventory.size())
-                    .append(" de ").append(inventoryCount).append("). No se guardó para evitar comparaciones incorrectas.\\n");
+                    .append(" de ").append(inventoryCount).append("). No se guardó para evitar comparaciones incorrectas.\n");
             }
         }
         String report=visible.toString().trim();
