@@ -640,7 +640,7 @@ public class MainActivity extends Activity {
                 ArchiveFormat.Kind kind=ArchiveFormat.fromName(name(source));
                 ModPackInstaller.Prepared prepared;
                 File stageRoot=new File(getCacheDir(),"modpack-install-stage");
-                Set<String> inventory=loadObbInventory();
+                Set<String> inventory=ensureObbInventory();
                 File obbRoot=gameObbRoot();
                 if(kind==ArchiveFormat.Kind.ZIP){
                     prepared=ModPackInstaller.prepareZip(
