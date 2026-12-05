@@ -335,6 +335,27 @@ public class MainActivity extends Activity {
         }catch(JSONException ignored){}
         return inventory;
     }
+    private Set<String> ensureObbInventory()throws IOException{
+        File obbRoot=gameObbRoot();
+        if(obbRoot==null||!obbRoot.isDirectory())
+            throw new IOException("No se encontró un OBB legible de GTA SA en Android_unprotected/obb ni Android/obb.");
+        Set<String> inventory=loadObbInventory();
+        if(!StorageProbe.hasContainerEntries(inventory,"texdb/gta3.img")){
+            int userId=android.os.Process.myUid()/100000;
+            String report=StorageProbe.scanObb(userId);
+            inventory=StorageProbe.parseInventoryReport(report);
+            if(!StorageProbe.hasContainerEntries(inventory,"texdb/gta3.img"))
+                throw new IOException("El escaneo OBB terminó, pero no encontró entradas válidas en texdb/gta3.img.");
+            JSONArray saved=new JSONArray();
+            for(String value:inventory)saved.put(value);
+            boolean committed=getPreferences(0).edit()
+                .putString("obbInventory",saved.toString())
+                .putLong("obbInventoryAt",System.currentTimeMillis())
+                .commit();
+            if(!committed)throw new IOException("No se pudo guardar el inventario OBB en el almacenamiento privado de la aplicación.");
+        }
+        return inventory;
+    }
     private void refreshAccess(){
         Set<String> inventory=loadObbInventory();
         long inventoryAt=getPreferences(0).getLong("obbInventoryAt",0L);
@@ -474,14 +495,17 @@ public class MainActivity extends Activity {
             }
         }
         if(inventoryCount>=0){
-            JSONArray saved=new JSONArray();
-            for(String value:inventory)saved.put(value);
-            getPreferences(0).edit().putString("obbInventory",saved.toString())
-                .putLong("obbInventoryAt",System.currentTimeMillis()).apply();
-            visible.append("\nInventario IMG actualizado: ").append(inventory.size())
-                .append(" recursos de los contenedores Android compatibles.\n");
-            if(inventory.size()!=inventoryCount)
-                visible.append("Aviso: el número de entradas leídas difiere del contador informado.\n");
+            if(inventory.size()==inventoryCount){
+                JSONArray saved=new JSONArray();
+                for(String value:inventory)saved.put(value);
+                boolean committed=getPreferences(0).edit().putString("obbInventory",saved.toString())
+                    .putLong("obbInventoryAt",System.currentTimeMillis()).commit();
+                visible.append("\\nInventario IMG ").append(committed?"actualizado y guardado: ":"leído, pero no guardado: ")
+                    .append(inventory.size()).append(" recursos de los contenedores Android compatibles.\\n");
+            }else{
+                visible.append("\\nAviso: inventario OBB incompleto (").append(inventory.size())
+                    .append(" de ").append(inventoryCount).append("). No se guardó para evitar comparaciones incorrectas.\\n");
+            }
         }
         String report=visible.toString().trim();
         refreshAccess();
@@ -514,6 +538,7 @@ public class MainActivity extends Activity {
             add(c,text(m.optString("summary"),14,MUTED));
             add(c,text(m.optString("planStatus","Solo analizado · Sin instalar"),13,ACCENT));
             Button info=button("Ver plan de instalación",()->showPlanDialog(m)); add(c,info);
+            Button reanalyze=button("Actualizar análisis contra OBB",()->refreshModAnalysis(m)); add(c,reanalyze);
             Button install=button("Instalar módulos compatibles",()->prepareModPackInstall(m)); add(c,install);
             if(m.has("lastInstall")){
                 Button rollback=button("Revertir última instalación",()->confirmModPackRollback(m)); add(c,rollback);
@@ -524,6 +549,49 @@ public class MainActivity extends Activity {
                 .setPositiveButton("Quitar",(d,w)->{mods.remove(index);save();refresh();}).show()); add(c,remove); add(catalog,c);
         }
     }
+    private void refreshModAnalysis(JSONObject mod){
+        String sourceText=mod==null?"":mod.optString("sourceUri","");
+        if(sourceText.isEmpty()){toast("Vuelve a importar el archivo: no hay una ruta de origen guardada.");return;}
+        toast("Actualizando análisis del modpack contra los OBB...");
+        Uri source=Uri.parse(sourceText);
+        new Thread(()->{
+            try{
+                JSONObject updated=inspect(source);
+                runOnUiThread(()->{
+                    if(isFinishing()||isDestroyed())return;
+                    try{
+                        JSONArray previous=mod.optJSONArray("modules");
+                        JSONArray refreshed=updated.optJSONArray("modules");
+                        Map<String,Boolean> selections=new HashMap<>();
+                        if(previous!=null)for(int i=0;i<previous.length();i++){
+                            JSONObject item=previous.optJSONObject(i);
+                            if(item!=null)selections.put(item.optString("id",""),
+                                item.optBoolean("selected",item.optBoolean("defaultSelected",false)));
+                        }
+                        if(refreshed!=null)for(int i=0;i<refreshed.length();i++){
+                            JSONObject item=refreshed.optJSONObject(i);
+                            if(item!=null&&selections.containsKey(item.optString("id","")))
+                                item.put("selected",selections.get(item.optString("id","")));
+                        }
+                        mod.put("summary",updated.optString("summary",mod.optString("summary","")));
+                        mod.put("preview",updated.optString("preview",mod.optString("preview","")));
+                        if(refreshed!=null)mod.put("modules",refreshed);
+                        mod.put("photosIgnored",updated.optInt("photosIgnored",mod.optInt("photosIgnored",0)));
+                        mod.put("saveGameCount",updated.optInt("saveGameCount",mod.optInt("saveGameCount",0)));
+                        if(!mod.has("lastInstall"))
+                            mod.put("planStatus",updated.optString("planStatus",mod.optString("planStatus","")));
+                        save();refresh();
+                        toast("Análisis actualizado con "+loadObbInventory().size()+" entradas del inventario OBB.");
+                    }catch(JSONException e){toast("El análisis se completó, pero no se pudo guardar: "+e.getMessage());}
+                });
+            }catch(Exception e){
+                String message=e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();
+                runOnUiThread(()->showSaveOperationResult("Actualizar análisis OBB",
+                    "No se pudo actualizar el análisis. No se modificó GTA SA.\n\n"+message));
+            }
+        },"refresh-modpack-analysis").start();
+    }
+
     private Set<String> selectedModuleIds(JSONObject mod){
         Set<String> selected=new LinkedHashSet<>();
         JSONArray modules=mod.optJSONArray("modules");
@@ -874,7 +942,13 @@ public class MainActivity extends Activity {
         m.put("modules",modulesToJson(structure));m.put("photosIgnored",structure.photosIgnored);m.put("saveGameCount",structure.saveGameFiles);
         String structureReport=structure.report()+"\n\n";
         String infoSection=informational==0?"":"Material informativo — se omite de la instalación:\n"+infoList+(informational>50?"… y "+(informational-50)+" archivos informativos más.\n":"")+"\n";
-        String modelAnalysis=ModPackageAnalyzer.analyze(rwAssets,loadObbInventory());
+        Set<String> obbInventory=loadObbInventory();
+        String inventoryWarning="";
+        try{obbInventory=ensureObbInventory();}
+        catch(IOException scanError){
+            inventoryWarning="\n\nNo se pudo validar automáticamente el inventario OBB: "+scanError.getMessage();
+        }
+        String modelAnalysis=ModPackageAnalyzer.analyze(rwAssets,obbInventory)+inventoryWarning;
         m.put("preview",flags+"\n"+structureReport+infoSection+"Destinos orientativos, no verificados contra el juego.\n\n"+preview+"\n"+modelAnalysis);
         return m;
     }
@@ -1028,7 +1102,13 @@ public class MainActivity extends Activity {
                 m.put("modules",modulesToJson(structure));m.put("photosIgnored",structure.photosIgnored);m.put("saveGameCount",structure.saveGameFiles);
                 String structureReport=structure.report()+"\n\n";
                 String infoSection=informational==0?"":"Material informativo — se omite de la instalación:\n"+infoList+(informational>50?"… y "+(informational-50)+" archivos informativos más.\n":"")+"\n";
-                String modelAnalysis=ModPackageAnalyzer.analyze(rwAssets,loadObbInventory());
+                Set<String> obbInventory=loadObbInventory();
+        String inventoryWarning="";
+        try{obbInventory=ensureObbInventory();}
+        catch(IOException scanError){
+            inventoryWarning="\n\nNo se pudo validar automáticamente el inventario OBB: "+scanError.getMessage();
+        }
+        String modelAnalysis=ModPackageAnalyzer.analyze(rwAssets,obbInventory)+inventoryWarning;
                 m.put("preview",flags+"\n"+structureReport+"RAR leído sin extraer archivos al almacenamiento.\nSe procesaron los datos de forma controlada para identificar cabeceras; no se modificó GTA SA.\n\n"+infoSection+preview+"\n"+modelAnalysis);
                 return m;
             }
