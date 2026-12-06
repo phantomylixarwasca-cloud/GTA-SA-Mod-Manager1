@@ -159,7 +159,7 @@ public class MainActivity extends Activity {
         add(loaderPanel,button("Preparar APK con Mod Loader",()->pickLoader()));
         add(loaderPanel,button("Diagnosticar motor CLEO ARM64 (solo lectura)",()->probeCleoAbi()));
         add(loaderPanel,button("Instalar prueba nativa CLEO ARM64",()->confirmCleoTest()));
-        add(loaderPanel,button("Analizar / importar CSA o CSI",()->pickCleoFile()));
+        add(loaderPanel,button("Analizar / importar CSA, CSI o FXT",()->pickCleoFile()));
         add(loaderPanel,button("Retirar CSA importado",()->removeImportedCleo()));
         add(loaderPanel,button("Leer informe de prueba CLEO",()->readCleoTest()));
         add(loaderPanel,button("Retirar prueba nativa CLEO",()->removeCleoTest()));
@@ -1130,10 +1130,10 @@ public class MainActivity extends Activity {
             try{
                 String filename=name(uri);
                 String lower=filename.toLowerCase(Locale.ROOT);
-                if(!lower.endsWith(".csa")&&!lower.endsWith(".csi"))throw new IOException("Selecciona un archivo CSA o CSI.");
+                if(!lower.endsWith(".csa")&&!lower.endsWith(".csi")&&!lower.endsWith(".fxt"))throw new IOException("Selecciona CSA, CSI o FXT.");
                 final byte[] bytes;
                 try(InputStream in=getContentResolver().openInputStream(uri)){bytes=CleoFileAudit.read(in);}
-                CleoFileAudit.Result result=CleoFileAudit.inspect(bytes);
+                CleoFileAudit.Result result=lower.endsWith(".fxt")?new CleoFileAudit.Result(false,CleoFileAudit.inspectFxt(bytes)):CleoFileAudit.inspect(bytes);
                 String report=filename+"\n"+result.report+(lower.endsWith(".csi")?"\n\nCSI: solo análisis; activación manual aún no disponible.":"");
                 runOnUiThread(()->{
                     if(isFinishing()||isDestroyed())return;

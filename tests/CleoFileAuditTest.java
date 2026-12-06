@@ -10,6 +10,12 @@ public final class CleoFileAuditTest{
         CleoFileAudit.Result result=CleoFileAudit.inspect(loaded);
         if(loaded.length!=8192||result.valid||!result.report.contains("Opcode 1234")||!result.report.contains("8192 bytes")||!result.report.contains("Contexto hexadecimal"))
             throw new AssertionError("large file should be audited but not executable");
+        byte[] prefix={ (byte)0xa4,3,9,'T','E','S','T',0,0,0,0,1,0,4,0,(byte)0xd6,0,4,0,0x56,2,2,8,0,0x4d,0,1,(byte)0xf5,-1,-1,-1,(byte)0xdf,(byte)0x80,2,12,0,(byte)0xff,0x7f };
+        String p=CleoFileAudit.diagnosticPrefix(prefix);
+        if(!p.contains("SCRIPT_NAME")||!p.contains("0x000B")||!p.contains("NOT ACTOR_DRIVING")||!p.contains("7FFF"))throw new AssertionError(p);
+        if(CleoFileAudit.inspect(prefix).valid)throw new AssertionError("diagnostic must not enable execution");
+        String f=CleoFileAudit.inspectFxt("HELLO Test\nHELLO Again\n# comment\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        if(!f.contains("Entradas reconocidas: 2")||!f.contains("Duplicados: 1"))throw new AssertionError(f);
         byte[] many=new byte[8192];
         CleoFileAudit.Result limit=CleoFileAudit.inspect(many);
         if(limit.valid||!limit.report.contains("256 instrucciones"))throw new AssertionError("instruction cap");

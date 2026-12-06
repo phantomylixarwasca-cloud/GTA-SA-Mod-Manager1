@@ -74,6 +74,87 @@ final class CleoFileAudit {
         }
         return fail(report,b,i,"Falta TERMINATE");
     }
+    // Read-only fixed-arity metadata; never used by the execution allowlist.
+    private static int argc(int op){
+        switch(op){
+            case 0x0000:case 0x004e:case 0x0051:return 0;
+            case 0x0001:case 0x0002:case 0x004d:case 0x0050:case 0x00d6:
+            case 0x0256:case 0x00df:case 0x03a4:case 0x0dd5:return 1;
+            case 0x0004:case 0x0005:case 0x0006:case 0x0007:case 0x0038:case 0x0039:return 2;
+            case 0x00a0:return 4;
+            default:return -1;
+        }
+    }
+    private static String mnemonic(int op){
+        switch(op){
+            case 0x0000:return "NOP";case 0x0001:return "WAIT";case 0x0002:return "JUMP";
+            case 0x004d:return "JUMP_IF_FALSE";case 0x004e:return "TERMINATE";
+            case 0x0050:return "GOSUB";case 0x0051:return "RETURN";
+            case 0x00d6:return "IF";case 0x0256:return "PLAYER_DEFINED";
+            case 0x00df:return "ACTOR_DRIVING";case 0x03a4:return "SCRIPT_NAME";
+            case 0x00a0:return "GET_ACTOR_COORDINATES";case 0x0dd5:return "GET_PLATFORM";
+            default:return "SCM";
+        }
+    }
+    private static int operandEnd(byte[] b,int i){
+        if(i>=b.length)return -1;
+        int t=u(b[i++]),size;
+        switch(t){
+            case 1:case 6:size=4;break;
+            case 2:case 3:case 5:case 10:case 11:case 16:case 17:size=2;break;
+            case 4:size=1;break;
+            case 9:size=8;break;
+            case 7:case 8:case 12:case 13:case 18:case 19:size=6;break;
+            case 15:size=16;break;
+            case 14:if(i>=b.length)return -1;size=u(b[i++]);break;
+            default:return -1;
+        }
+        return size<=b.length-i?i+size:-1;
+    }
+    static String diagnosticPrefix(byte[] b){
+        StringBuilder s=new StringBuilder("\n\nReconocimiento SCM (solo lectura; no implica ejecución):\n");
+        int i=0,count=0;
+        while(i<b.length&&count<128){
+            int start=i;
+            if(b.length-i<2){s.append("Opcode truncado.");break;}
+            int raw=u16(b,i),op=raw&0x7fff,n=argc(op);i+=2;
+            if(n<0){s.append(String.format(Locale.ROOT,"0x%04X · %04X: definición pendiente.\n",start,raw));break;}
+            int args=i;
+            boolean ok=true;
+            for(int a=0;a<n;a++){
+                int next=operandEnd(b,i);
+                if(next<0){ok=false;break;}i=next;
+            }
+            if(!ok){s.append(String.format(Locale.ROOT,"0x%04X · %04X: parámetro desconocido o truncado.\n",start,raw));break;}
+            s.append(String.format(Locale.ROOT,"0x%04X · %04X %s%s · %s\n",start,raw,(raw&0x8000)!=0?"NOT ":"",mnemonic(op),hex(b,args,i)));
+            count++;
+            if(op==0x004e||op==0x0051||op==0x0002){
+                s.append("Fin de bloque lineal; no se infiere el código siguiente.\n");break;
+            }
+        }
+        return s.append("Instrucciones reconocidas: ").append(count).append(". No se sigue el flujo de saltos ni se adivinan opcodes.").toString();
+    }
+    static String inspectFxt(byte[] b){
+        if(b.length>1024*1024)return "FXT: supera el límite de análisis de 1 MiB.";
+        for(byte value:b)if(value==0)return "FXT: contiene NUL; no se reconoce como texto plano.";
+        String text=new String(b,java.nio.charset.StandardCharsets.UTF_8);
+        if(text.startsWith("\uFEFF"))text=text.substring(1);
+        boolean replacement=text.indexOf('\uFFFD')>=0;
+        if(replacement)text=new String(b,java.nio.charset.Charset.forName("windows-1252"));
+        java.util.Set<String> keys=new java.util.HashSet<>();
+        int entries=0,duplicates=0,invalid=0,lines=0;
+        for(String line:text.split("\\r?\\n")){
+            lines++;String trimmed=line.trim();
+            if(trimmed.isEmpty()||trimmed.startsWith("#")||trimmed.startsWith("//")||trimmed.startsWith(";"))continue;
+            int sep=0;while(sep<trimmed.length()&&!Character.isWhitespace(trimmed.charAt(sep)))sep++;
+            String key=trimmed.substring(0,sep);
+            if(sep==trimmed.length()||!key.matches("[A-Za-z0-9_]{1,7}")||trimmed.substring(sep).trim().isEmpty()){invalid++;continue;}
+            entries++;if(!keys.add(key.toUpperCase(Locale.ROOT)))duplicates++;
+        }
+        return "FXT · diccionario de textos (solo análisis)\nTamaño: "+b.length+" bytes\nCodificación estimada: "+(replacement?"Windows-1252":"UTF-8")+
+            "\nLíneas: "+lines+"\nEntradas reconocidas: "+entries+"\nClaves únicas: "+keys.size()+"\nDuplicados: "+duplicates+"\nLíneas no reconocidas: "+invalid+
+            "\nPerfil conservador: claves alfanuméricas de hasta 7 caracteres y texto separado por espacios. No se cargaron textos en GTA.";
+    }
     private static Result fail(StringBuilder s,byte[] bytes,int at,String why){
         int start=Math.max(0,at-16);
         s.append("\nNO EJECUTABLE con SAMM actual · offset ").append(at)
@@ -81,6 +162,7 @@ final class CleoFileAudit {
         s.append(String.format(Locale.ROOT,"Contexto hexadecimal desde 0x%X: ",start))
             .append(hex(bytes,start,at+48)).append("\n");
         s.append("No se ejecutará el archivo. El análisis lineal se detiene donde ya no puede determinar con certeza el tamaño de la instrucción; el resto no se clasifica como opcodes.");
+        s.append(diagnosticPrefix(bytes));
         return new Result(false,s.toString());
     }
 }
