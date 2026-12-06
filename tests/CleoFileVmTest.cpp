@@ -22,6 +22,19 @@ int main(){
     assert(!parse(trailing,sizeof trailing,out,err)&&out.empty());
     assert(!parse(missing,sizeof missing,out,err)&&out.empty());
     assert(!parse(negative,sizeof negative,out,err)&&out.empty());
+    const uint8_t mixed[]={1,0,4,0,1,0,5,0xf4,1,1,0,4,5,0x4e,0};
+    Vm m;assert(parse(mixed,sizeof mixed,m.ops,err));
+    m.tick(0);assert(m.yields==1&&!m.done);
+    m.tick(0);assert(m.yields==2&&m.wake==500);
+    m.tick(499);assert(m.yields==2&&!m.done);
+    m.tick(500);assert(m.yields==3&&m.wake==505);
+    m.tick(505);assert(m.done);
+    const uint8_t neg8[]={1,0,4,0xff,0x4e,0};
+    const uint8_t neg16[]={1,0,5,0,0x80,0x4e,0};
+    const uint8_t cut16[]={1,0,5,0};
+    assert(!parse(neg8,sizeof neg8,out,err));
+    assert(!parse(neg16,sizeof neg16,out,err));
+    assert(!parse(cut16,sizeof cut16,out,err));
     const uint8_t zero[]={1,0,1,0,0,0,0,0x4e,0};
     Vm z;assert(parse(zero,sizeof zero,z.ops,err));z.tick(1);assert(!z.done);z.tick(1);assert(z.done);
 }

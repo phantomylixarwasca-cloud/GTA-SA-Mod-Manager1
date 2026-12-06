@@ -19,8 +19,14 @@ inline bool parse(const uint8_t* p,size_t n,std::vector<Op>& output,const char*&
         const uint16_t opcode=u16(p+i);i+=2;
         if(opcode==0){tmp.push_back({Kind::Nop,0});}
         else if(opcode==0x0001){
-            if(n-i<5||p[i]!=1){error="WAIT requires int32 literal";return false;}
-            const uint32_t ms=u32(p+i+1);i+=5;
+            if(i>=n){error="WAIT operand missing";return false;}
+            const uint8_t type=p[i++];
+            const size_t width=type==1?4:type==4?1:type==5?2:0;
+            if(!width||n-i<width){error="WAIT requires int8, int16 or int32 literal";return false;}
+            // Reject negative signed literals before decoding as unsigned.
+            if(p[i+width-1]&0x80){error="WAIT negative literal";return false;}
+            const uint32_t ms=width==1?p[i]:width==2?u16(p+i):u32(p+i);
+            i+=width;
             if(ms>10000||wait_total>30000-ms){error="WAIT exceeds bounds";return false;}
             wait_total+=ms;tmp.push_back({Kind::Wait,ms});
         }else if(opcode==0x0dd5){

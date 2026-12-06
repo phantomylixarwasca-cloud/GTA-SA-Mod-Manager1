@@ -55,8 +55,12 @@ final class CleoFileAudit {
             switch(op){
                 case 0:report.append("NOP\n");break;
                 case 1:
-                    if(b.length-i<5||u(b[i])!=1)return fail(report,b,offset,"WAIT requiere literal int32");
-                    long ms=u32(b,i+1);i+=5;wait+=ms;
+                    if(i>=b.length)return fail(report,b,offset,"Falta parámetro WAIT");
+                    int type=u(b[i++]),width=type==1?4:type==4?1:type==5?2:0;
+                    if(width==0||b.length-i<width)return fail(report,b,offset,"WAIT requiere literal int8, int16 o int32");
+                    if((u(b[i+width-1])&128)!=0)return fail(report,b,offset,"WAIT negativo");
+                    long ms=width==1?u(b[i]):width==2?u16(b,i):u32(b,i);
+                    i+=width;wait+=ms;
                     if(ms>10000||wait>30000)return fail(report,b,offset,"WAIT fuera de límites");
                     report.append("WAIT ").append(ms).append(" ms\n");break;
                 case 0x0dd5:
@@ -143,16 +147,25 @@ final class CleoFileAudit {
         if(replacement)text=new String(b,java.nio.charset.Charset.forName("windows-1252"));
         java.util.Set<String> keys=new java.util.HashSet<>();
         int entries=0,duplicates=0,invalid=0,lines=0;
+        StringBuilder rejected=new StringBuilder();
         for(String line:text.split("\\r?\\n")){
             lines++;String trimmed=line.trim();
             if(trimmed.isEmpty()||trimmed.startsWith("#")||trimmed.startsWith("//")||trimmed.startsWith(";"))continue;
             int sep=0;while(sep<trimmed.length()&&!Character.isWhitespace(trimmed.charAt(sep)))sep++;
             String key=trimmed.substring(0,sep);
-            if(sep==trimmed.length()||!key.matches("[A-Za-z0-9_]{1,7}")||trimmed.substring(sep).trim().isEmpty()){invalid++;continue;}
+            String reason=sep==trimmed.length()?"sin separador o valor":
+                !key.matches("[A-Za-z0-9_]{1,7}")?"clave fuera del perfil (1-7 caracteres ASCII alfanuméricos o _)":
+                trimmed.substring(sep).trim().isEmpty()?"valor vacío":null;
+            if(reason!=null){
+                invalid++;
+                if(invalid<=32)rejected.append("\nLínea ").append(lines).append(": ").append(reason);
+                continue;
+            }
             entries++;if(!keys.add(key.toUpperCase(Locale.ROOT)))duplicates++;
         }
         return "FXT · diccionario de textos (solo análisis)\nTamaño: "+b.length+" bytes\nCodificación estimada: "+(replacement?"Windows-1252":"UTF-8")+
             "\nLíneas: "+lines+"\nEntradas reconocidas: "+entries+"\nClaves únicas: "+keys.size()+"\nDuplicados: "+duplicates+"\nLíneas no reconocidas: "+invalid+
+            rejected.toString()+(invalid>32?"\nOtras líneas omitidas: "+(invalid-32):"")+
             "\nPerfil conservador: claves alfanuméricas de hasta 7 caracteres y texto separado por espacios. No se cargaron textos en GTA.";
     }
     private static Result fail(StringBuilder s,byte[] bytes,int at,String why){

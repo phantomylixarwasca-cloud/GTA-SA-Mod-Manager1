@@ -16,6 +16,12 @@ public final class CleoFileAuditTest{
         if(CleoFileAudit.inspect(prefix).valid)throw new AssertionError("diagnostic must not enable execution");
         String f=CleoFileAudit.inspectFxt("HELLO Test\nHELLO Again\n# comment\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
         if(!f.contains("Entradas reconocidas: 2")||!f.contains("Duplicados: 1"))throw new AssertionError(f);
+        byte[] mixed={1,0,4,0,1,0,5,(byte)0xf4,1,1,0,4,5,0x4e,0};
+        if(!CleoFileAudit.inspect(mixed).valid)throw new AssertionError("mixed WAIT literals");
+        byte[][] badWait={{1,0,4,-1,0x4e,0},{1,0,5,0,-128,0x4e,0},{1,0,5,0}};
+        for(byte[] w:badWait)if(CleoFileAudit.inspect(w).valid)throw new AssertionError("invalid WAIT");
+        String rejected=CleoFileAudit.inspectFxt("GOOD Hello\nTOOLONG8 Test\nEMPTY\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        if(!rejected.contains("Línea 2:")||!rejected.contains("Línea 3:"))throw new AssertionError(rejected);
         byte[] many=new byte[8192];
         CleoFileAudit.Result limit=CleoFileAudit.inspect(many);
         if(limit.valid||!limit.report.contains("256 instrucciones"))throw new AssertionError("instruction cap");
