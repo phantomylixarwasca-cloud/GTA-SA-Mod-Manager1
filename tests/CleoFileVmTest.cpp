@@ -48,6 +48,16 @@ int main(){
     assert(!parse(falseFlow.data(),falseFlow.size(),out,err));
     const uint8_t loop[]={0,0,0,0,2,0,1,0xfe,0xff,0xff,0xff,0x4e,0};
     Vm l;assert(parse(loop,sizeof loop,l.ops,err));for(int i=0;i<200&&!l.done;i++)l.tick(i);assert(l.done&&l.fault);
+    const uint8_t writer[]={220,13,4,7,5,210,4,1,0,4,0,78,0};
+    const uint8_t reader[]={221,13,3,0,0,4,7,221,13,3,1,0,4,8,78,0};
+    MutexStore shared;Vm w,r;w.shared=&shared;r.shared=&shared;
+    assert(parse(writer,sizeof writer,w.ops,err)&&parse(reader,sizeof reader,r.ops,err));
+    w.tick(0);assert(!w.done&&w.mutex_writes==1);r.tick(0);
+    assert(r.done&&r.locals[0]==1234&&r.locals[1]==0&&r.mutex_reads==2);
+    w.tick(1);assert(w.done);
+    Vm noStore;assert(parse(writer,sizeof writer,noStore.ops,err));noStore.tick(0);assert(noStore.fault);
+    const uint8_t invalidGet[]={0xdd,0x0d,4,1,4,2,0x4e,0};
+    assert(!parse(invalidGet,sizeof invalidGet,out,err));
     const uint8_t zero[]={1,0,1,0,0,0,0,0x4e,0};
     Vm z;assert(parse(zero,sizeof zero,z.ops,err));z.tick(1);assert(!z.done);z.tick(1);assert(z.done);
 }

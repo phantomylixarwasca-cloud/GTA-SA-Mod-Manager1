@@ -3,13 +3,31 @@
 #include <cstddef>
 #include <cstdint>
 #include <vector>
+#include <map>
 
 namespace samm {
 constexpr size_t max_bytes=4096, max_ops=256, max_locals=32;
-enum class Kind { Nop, Wait, Platform, Name, SetLocal, If, Greater, GreaterEqual, NotGreater, NotGreaterEqual, JumpFalse, Jump, End };
-struct Op { Kind kind; uint32_t arg; int32_t value=0; };
+enum class Kind { Nop, Wait, Platform, Name, SetLocal, If, Greater, GreaterEqual, NotGreater, NotGreaterEqual, JumpFalse, Jump, MutexSet, MutexGet, End };
+struct Op { Kind kind; uint32_t arg; int32_t value=0; bool key_local=false,value_local=false; };
+struct IntOperand { int32_t value=0; bool local=false; };
 inline uint16_t u16(const uint8_t* p){return uint16_t(p[0])|(uint16_t(p[1])<<8);}
 inline uint32_t u32(const uint8_t* p){return uint32_t(p[0])|(uint32_t(p[1])<<8)|(uint32_t(p[2])<<16)|(uint32_t(p[3])<<24);}
+inline bool read_int(const uint8_t* p,size_t n,size_t& i,IntOperand& out){
+    if(i>=n)return false;
+    const auto type=p[i++];
+    const size_t width=type==1?4:type==4?1:(type==5||type==3)?2:0;
+    if(!width||n-i<width)return false;
+    const uint32_t bits=width==1?p[i]:width==2?u16(p+i):u32(p+i);
+    if(type==3){
+        if(bits>=max_locals)return false;
+        out={static_cast<int32_t>(bits),true};
+    }else{
+        const int64_t value=(p[i+width-1]&0x80)?int64_t(bits)-(int64_t(1)<<(width*8)):int64_t(bits);
+        out={static_cast<int32_t>(value),false};
+    }
+    i+=width;return true;
+}
+using MutexStore=std::map<int32_t,int32_t>;
 inline bool parse(const uint8_t* p,size_t n,std::vector<Op>& output,const char*& error){
     output.clear(); error="invalid size";
     if(!p||n<2||n>max_bytes)return false;
@@ -68,6 +86,16 @@ inline bool parse(const uint8_t* p,size_t n,std::vector<Op>& output,const char*&
                 --remaining;
             }
             tmp.push_back({kind,local,static_cast<int32_t>(signed_value)});
+        }else if(opcode==0x0ddc||opcode==0x0ddd){
+            IntOperand first,second;
+            if(!read_int(p,n,i,first)||!read_int(p,n,i,second)){
+                error="MUTEX requires local or integer operands";return false;
+            }
+            if(opcode==0x0ddd&&!first.local){error="GET_MUTEX requires local output";return false;}
+            if(opcode==0x0ddc)
+                tmp.push_back({Kind::MutexSet,static_cast<uint32_t>(first.value),second.value,first.local,second.local});
+            else
+                tmp.push_back({Kind::MutexGet,static_cast<uint32_t>(first.value),second.value,false,second.local});
         }else if(opcode==0x0dd5){
             if(n-i<3||p[i]!=3){error="get_platform requires local operand";return false;}
             const uint16_t local=u16(p+i+1);i+=3;
@@ -91,7 +119,8 @@ struct Vm {
     std::array<int32_t,max_locals> locals{};
     size_t pc=0;uint64_t wake=0;unsigned yields=0,platforms=0,nops=0;
     bool done=false,waiting=false,fault=false,condition=false,or_mode=false;
-    unsigned executed=0,branches=0,taken=0;uint64_t total_wait=0;
+    unsigned executed=0,branches=0,taken=0,mutex_reads=0,mutex_writes=0;uint64_t total_wait=0;
+    MutexStore* shared=nullptr;
     // A zero WAIT also yields until the next scheduler tick.
     void tick(uint64_t now){
         if(done)return;
@@ -112,6 +141,19 @@ struct Vm {
                 }
                 case Kind::JumpFalse:++branches;if(!condition){pc=op.arg;++taken;}break;
                 case Kind::Jump:++branches;++taken;pc=op.arg;break;
+                case Kind::MutexSet:{
+                    if(!shared){fault=true;done=true;return;}
+                    const int32_t key=op.key_local?locals[op.arg]:static_cast<int32_t>(int64_t(op.arg)-(op.arg>0x7fffffffu?0x100000000LL:0));
+                    const int32_t value=op.value_local?locals[static_cast<size_t>(op.value)]:op.value;
+                    if(shared->size()>=256&&shared->find(key)==shared->end()){fault=true;done=true;return;}
+                    (*shared)[key]=value;++mutex_writes;break;
+                }
+                case Kind::MutexGet:{
+                    if(!shared){fault=true;done=true;return;}
+                    const int32_t key=op.value_local?locals[static_cast<size_t>(op.value)]:op.value;
+                    const auto it=shared->find(key);
+                    locals[op.arg]=it==shared->end()?0:it->second;++mutex_reads;break;
+                }
                 case Kind::Wait:total_wait+=op.arg;if(total_wait>30000){fault=true;done=true;return;}wake=now+op.arg;waiting=true;++yields;return;
                 case Kind::End:done=true;return;
             }

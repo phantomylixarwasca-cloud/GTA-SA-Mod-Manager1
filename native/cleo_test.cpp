@@ -49,6 +49,7 @@ std::atomic<bool> attempted{false};
 std::string& report_path(){static std::string value;return value;}
 std::string& plugin_dir(){static std::string value;return value;}
 samm::Vm file_vm;
+samm::MutexStore session_mutex;
 bool imported_started=false,imported_running=false;
 samm::Vm imported_vm;
 Clock::time_point imported_start{};
@@ -101,10 +102,27 @@ bool load_fixture(const char* name,const uint8_t* fixture,size_t size,std::vecto
     }
     char msg[160];snprintf(msg,sizeof(msg),"PASS: FILE %s validated; bytes=%zu, instructions=%zu.",name,used,ops.size());log(msg);return true;
 }
+// A separate store keeps diagnostics from changing imported script values.
+void mutex_probe(){
+    const uint8_t writer[]={220,13,4,7,5,210,4,1,0,4,0,78,0};
+    const uint8_t reader[]={221,13,3,0,0,4,7,221,13,3,1,0,4,8,78,0};
+    samm::MutexStore store;
+    samm::Vm w,r;w.shared=&store;r.shared=&store;const char* err=nullptr;
+    if(!samm::parse(writer,sizeof writer,w.ops,err)||!samm::parse(reader,sizeof reader,r.ops,err)){
+        log("FAIL: MUTEX probe parse.");return;
+    }
+    w.tick(0);r.tick(0);w.tick(1);
+    if(w.done&&!w.fault&&r.done&&!r.fault&&r.locals[0]==1234&&r.locals[1]==0&&w.mutex_writes==1&&r.mutex_reads==2)
+        log("PASS: MUTEX two isolated VMs share value 1234; unset key returns 0 (SAMM profile).");
+    else log("FAIL: MUTEX cross-VM probe.");
+}
 void file_tick(){
     if(!file_probe_started){
         if(!completion_seen||!locals_preserved||!scheduled_platform_pass)return;
         file_probe_started=true;
+        mutex_probe();
+        imported_vm.shared=&session_mutex;
+        file_vm.shared=&session_mutex;
         std::vector<samm::Op> interactive;
         if(load_fixture("samm-probe.csi",fixture_csi,sizeof(fixture_csi),interactive))
             log("CSI validated; manual activation not implemented, not executed.");
@@ -323,7 +341,7 @@ void draw(){
 __attribute__((constructor)) void init(){
     const char* path=getenv("ML_PLUGIN_DIR");
     if(path&&*path){plugin_dir()=path;report_path()=std::string(path)+"/samm-cleo-test.log";if(FILE* f=fopen(report_path().c_str(),"w"))fclose(f);}
-    log("SAMM CLEO ARM64 test v0.10; bounded imported CSA runner, CSI validation only.");
+    log("SAMM CLEO ARM64 test v0.11; bounded imported CSA runner, CSI validation only.");
     void* game=dlopen("libGame.so",RTLD_NOW|RTLD_NOLOAD);
     void* loader=dlopen("libmodloader.so",RTLD_NOW|RTLD_NOLOAD);
     if(!game||!loader){log("BLOCKED: game or Mod Loader not loaded.");return;}

@@ -37,6 +37,19 @@ final class CleoFileAudit {
             return hex(hash,0,hash.length).replace(" ","");
         }catch(java.security.NoSuchAlgorithmException e){throw new AssertionError(e);}
     }
+    private static final class IntegerOperand {
+        final int value,end; final boolean local;
+        IntegerOperand(int value,int end,boolean local){this.value=value;this.end=end;this.local=local;}
+    }
+    private static IntegerOperand intOperand(byte[] b,int i){
+        if(i>=b.length)return null;
+        int type=u(b[i++]),width=type==1?4:type==4?1:(type==5||type==3)?2:0;
+        if(width==0||b.length-i<width)return null;
+        long bits=width==1?u(b[i]):width==2?u16(b,i):u32(b,i);
+        if(type==3)return bits<32?new IntegerOperand((int)bits,i+width,true):null;
+        long value=(u(b[i+width-1])&128)!=0?bits-(1L<<(width*8)):bits;
+        return new IntegerOperand((int)value,i+width,false);
+    }
     static Result inspect(byte[] b){
         StringBuilder report=new StringBuilder("Tamaño: ").append(b.length).append(" bytes\n");
         if(b.length<2||b.length>MAX_AUDIT_BYTES)return fail(report,b,0,"Tamaño fuera del límite de análisis");
@@ -99,6 +112,14 @@ final class CleoFileAudit {
                         report.append((op&0x8000)!=0?"NOT ":"").append("COMPARE ").append(dst).append("@ ").append((op&0x7fff)==0x0019?"> ":">= ").append(value).append("\n");
                     }else report.append("SET_LOCAL ").append(dst).append("@ = ").append(value).append("\n");
                     break;
+                case 0x0ddc:case 0x0ddd:
+                    IntegerOperand first=intOperand(b,i);
+                    IntegerOperand second=first==null?null:intOperand(b,first.end);
+                    if(first==null||second==null||(op==0x0ddd&&!first.local))
+                        return fail(report,b,offset,"MUTEX requiere enteros o locales; GET requiere destino local");
+                    i=second.end;
+                    report.append(op==0x0ddc?"SET_MUTEX_VAR ":"GET_MUTEX_VAR ")
+                        .append(first.value).append(first.local?"@ ":" ").append(second.value).append(second.local?"@":"").append("\n");break;
                 case 0x0dd5:
                     if(b.length-i<3||u(b[i])!=3)return fail(report,b,offset,"GET_PLATFORM requiere variable local");
                     int local=u16(b,i+1);i+=3;

@@ -35,7 +35,11 @@ public final class CleoFileAuditTest{
         conditions[26]=(byte)0xf7;
         if(CleoFileAudit.inspect(conditions).valid)throw new AssertionError("interior jump");
         byte[] mutex={(byte)0xdd,0x0d,3,0,0,4,0,0x4e,0};
-        if(!CleoFileAudit.diagnosticPrefix(mutex).contains("GET_MUTEX_VAR")||CleoFileAudit.inspect(mutex).valid)throw new AssertionError("mutex audit only");
+        if(!CleoFileAudit.diagnosticPrefix(mutex).contains("GET_MUTEX_VAR")||!CleoFileAudit.inspect(mutex).valid)throw new AssertionError("mutex GET");
+        byte[] writer={(byte)220,13,4,7,5,(byte)210,4,1,0,4,0,78,0};
+        if(!CleoFileAudit.inspect(writer).valid)throw new AssertionError("mutex writer");
+        byte[] invalidGet={(byte)0xdd,0x0d,4,1,4,2,0x4e,0};
+        if(CleoFileAudit.inspect(invalidGet).valid)throw new AssertionError("invalid GET");
         byte[] many=new byte[8192];
         CleoFileAudit.Result limit=CleoFileAudit.inspect(many);
         if(limit.valid||!limit.report.contains("256 instrucciones"))throw new AssertionError("instruction cap");
