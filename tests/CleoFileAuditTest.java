@@ -5,6 +5,14 @@ public final class CleoFileAuditTest{
         if(!CleoFileAudit.inspect(ok).valid)throw new AssertionError("valid fixture");
         byte[][] bad={{0,0},{0x4e,0,0,0},{(byte)0xff,0x7f,0x4e,0},{(byte)0xd5,0x0d,3,32,0,0x4e,0},{1,0,1,-1,-1,-1,-1,0x4e,0},{1,0,1,0}};
         for(byte[] b:bad)if(CleoFileAudit.inspect(b).valid)throw new AssertionError("invalid accepted");
-        try{CleoFileAudit.read(new java.io.ByteArrayInputStream(new byte[4097]));throw new AssertionError("oversize");}catch(java.io.IOException expected){}
+        byte[] big=new byte[8192];big[0]=0x34;big[1]=0x12;
+        byte[] loaded=CleoFileAudit.read(new java.io.ByteArrayInputStream(big));
+        CleoFileAudit.Result result=CleoFileAudit.inspect(loaded);
+        if(loaded.length!=8192||result.valid||!result.report.contains("Opcode 1234")||!result.report.contains("8192 bytes")||!result.report.contains("Contexto hexadecimal"))
+            throw new AssertionError("large file should be audited but not executable");
+        byte[] many=new byte[8192];
+        CleoFileAudit.Result limit=CleoFileAudit.inspect(many);
+        if(limit.valid||!limit.report.contains("256 instrucciones"))throw new AssertionError("instruction cap");
+        try{CleoFileAudit.read(new java.io.ByteArrayInputStream(new byte[CleoFileAudit.MAX_AUDIT_BYTES+1]));throw new AssertionError("oversize audit");}catch(java.io.IOException expected){}
     }
 }
