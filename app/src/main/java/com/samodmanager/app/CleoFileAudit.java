@@ -63,6 +63,18 @@ final class CleoFileAudit {
                     i+=width;wait+=ms;
                     if(ms>10000||wait>30000)return fail(report,b,offset,"WAIT fuera de límites");
                     report.append("WAIT ").append(ms).append(" ms\n");break;
+                case 0x03a4:
+                    if(b.length-i<9||u(b[i])!=9)return fail(report,b,offset,"SCRIPT_NAME requiere etiqueta fija de 8 bytes");
+                    i+=9;report.append("SCRIPT_NAME (metadato)\n");break;
+                case 0x0006:
+                    if(b.length-i<4||u(b[i])!=3)return fail(report,b,offset,"SET_LOCAL requiere destino local");
+                    int dst=u16(b,i+1);i+=3;
+                    if(dst>=32)return fail(report,b,offset,"Variable fuera de rango");
+                    int literalType=u(b[i++]),literalWidth=literalType==1?4:literalType==4?1:literalType==5?2:0;
+                    if(literalWidth==0||b.length-i<literalWidth)return fail(report,b,offset,"SET_LOCAL requiere entero literal");
+                    long bits=literalWidth==1?u(b[i]):literalWidth==2?u16(b,i):u32(b,i);
+                    long value=(u(b[i+literalWidth-1])&128)!=0?bits-(1L<<(literalWidth*8)):bits;
+                    i+=literalWidth;report.append("SET_LOCAL ").append(dst).append("@ = ").append(value).append("\n");break;
                 case 0x0dd5:
                     if(b.length-i<3||u(b[i])!=3)return fail(report,b,offset,"GET_PLATFORM requiere variable local");
                     int local=u16(b,i+1);i+=3;
@@ -84,7 +96,7 @@ final class CleoFileAudit {
             case 0x0000:case 0x004e:case 0x0051:return 0;
             case 0x0001:case 0x0002:case 0x004d:case 0x0050:case 0x00d6:
             case 0x0256:case 0x00df:case 0x03a4:case 0x0dd5:return 1;
-            case 0x0004:case 0x0005:case 0x0006:case 0x0007:case 0x0038:case 0x0039:return 2;
+            case 0x0004:case 0x0005:case 0x0006:case 0x0007:case 0x0019:case 0x0029:case 0x0038:case 0x0039:return 2;
             case 0x00a0:return 4;
             default:return -1;
         }
@@ -97,6 +109,7 @@ final class CleoFileAudit {
             case 0x00d6:return "IF";case 0x0256:return "PLAYER_DEFINED";
             case 0x00df:return "ACTOR_DRIVING";case 0x03a4:return "SCRIPT_NAME";
             case 0x00a0:return "GET_ACTOR_COORDINATES";case 0x0dd5:return "GET_PLATFORM";
+            case 0x0006:return "SET_LOCAL_INT";case 0x0019:return "LOCAL_INT_GREATER";case 0x0029:return "LOCAL_INT_GREATER_OR_EQUAL";
             default:return "SCM";
         }
     }
@@ -118,25 +131,49 @@ final class CleoFileAudit {
     static String diagnosticPrefix(byte[] b){
         StringBuilder s=new StringBuilder("\n\nReconocimiento SCM (solo lectura; no implica ejecución):\n");
         int i=0,count=0;
-        while(i<b.length&&count<128){
+        java.util.Set<Integer> visited=new java.util.HashSet<>();
+        java.util.ArrayDeque<Integer> pending=new java.util.ArrayDeque<>();
+        pending.add(0);
+        while(!pending.isEmpty()&&count<128){
+            i=pending.removeFirst();
+            if(i<0||i>=b.length||!visited.add(i))continue;
             int start=i;
-            if(b.length-i<2){s.append("Opcode truncado.");break;}
+            if(b.length-i<2){s.append("Opcode truncado.\n");continue;}
             int raw=u16(b,i),op=raw&0x7fff,n=argc(op);i+=2;
-            if(n<0){s.append(String.format(Locale.ROOT,"0x%04X · %04X: definición pendiente.\n",start,raw));break;}
+            if(n<0){s.append(String.format(Locale.ROOT,"0x%04X · %04X: definición pendiente.\n",start,raw));continue;}
             int args=i;
             boolean ok=true;
             for(int a=0;a<n;a++){
                 int next=operandEnd(b,i);
                 if(next<0){ok=false;break;}i=next;
             }
-            if(!ok){s.append(String.format(Locale.ROOT,"0x%04X · %04X: parámetro desconocido o truncado.\n",start,raw));break;}
+            if(!ok){s.append(String.format(Locale.ROOT,"0x%04X · %04X: parámetro desconocido o truncado.\n",start,raw));continue;}
             s.append(String.format(Locale.ROOT,"0x%04X · %04X %s%s · %s\n",start,raw,(raw&0x8000)!=0?"NOT ":"",mnemonic(op),hex(b,args,i)));
             count++;
-            if(op==0x004e||op==0x0051||op==0x0002){
-                s.append("Fin de bloque lineal; no se infiere el código siguiente.\n");break;
+            if(op==0x004e||op==0x0051)continue;
+            if(op==0x0002||op==0x004d||op==0x0050){
+                // SCM negative offsets refer to this script; nonnegative offsets
+                // refer to main.scm. Do not guess at indirect or external targets.
+                if(i-args==5&&u(b[args])==1){
+                    long label=(int)u32(b,args+1),target=-label;
+                    if(label<0&&target<b.length-1){
+                        s.append(String.format(Locale.ROOT,"  destino local candidato: 0x%04X\n",target));
+                        if(op==0x004d&&i<b.length)pending.addFirst(i);
+                        pending.addLast((int)target);
+                    }else{
+                        s.append("  destino externo o fuera de archivo; no seguido.\n");
+                        if(op==0x004d&&i<b.length)pending.addFirst(i);
+                    }
+                }else{
+                    s.append("  destino no resuelto.\n");
+                    if(op==0x004d&&i<b.length)pending.addFirst(i);
+                }
+                if(op==0x0050)s.append("  retorno potencial: no se decodifica sin confirmar el flujo de retorno.\n");
+                continue;
             }
+            if(i<b.length)pending.addFirst(i);
         }
-        return s.append("Instrucciones reconocidas: ").append(count).append(". No se sigue el flujo de saltos ni se adivinan opcodes.").toString();
+        return s.append("Instrucciones reconocidas: ").append(count).append(". Flujo estático parcial; los destinos son candidatos, no se ejecuta código ni se infieren instrucciones desconocidas.").toString();
     }
     static String inspectFxt(byte[] b){
         if(b.length>1024*1024)return "FXT: supera el límite de análisis de 1 MiB.";

@@ -1,7 +1,7 @@
 name: Android APK
 on:
   push:
-    branches: [main, feature/direct-storage-0.3.8, feature/0.3.9-diagnostics-modloader, feature/modpack-modules-savegames-0.4.0, feature/savegame-discovery-0.4.1, feature/savegame-manager-0.4.2, feature/automatic-mod-installer-0.5.0, feature/img-resource-installer-0.6.0, feature/img-add-new-resources-0.7.0, feature/img-add-new-resources-0.7.1, feature/texdb-txd-import-0.7.2, feature/dff-texture-resolver-0.7.6, fix/modpack-install-paths-0.7.9, fix/obb-auto-inventory-0.8.0, feature/cleo-scheduler-0.8.9, feature/cleo-runtime-0.9.0, feature/cleo-wait-0.9.1, feature/cleo-file-loader-0.9.2, feature/cleo-import-0.9.3, fix/cleo-audit-size-0.9.4, feature/cleo-format-audit-0.9.5, feature/cleo-wait-params-0.9.6]
+    branches: [main, feature/direct-storage-0.3.8, feature/0.3.9-diagnostics-modloader, feature/modpack-modules-savegames-0.4.0, feature/savegame-discovery-0.4.1, feature/savegame-manager-0.4.2, feature/automatic-mod-installer-0.5.0, feature/img-resource-installer-0.6.0, feature/img-add-new-resources-0.7.0, feature/img-add-new-resources-0.7.1, feature/texdb-txd-import-0.7.2, feature/dff-texture-resolver-0.7.6, fix/modpack-install-paths-0.7.9, fix/obb-auto-inventory-0.8.0, feature/cleo-scheduler-0.8.9, feature/cleo-runtime-0.9.0, feature/cleo-wait-0.9.1, feature/cleo-file-loader-0.9.2, feature/cleo-import-0.9.3, fix/cleo-audit-size-0.9.4, feature/cleo-format-audit-0.9.5, feature/cleo-wait-params-0.9.6, feature/cleo-flow-audit-0.9.7]
   workflow_dispatch:
 permissions:
   actions: read
@@ -80,9 +80,9 @@ jobs:
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
       - name: Name APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk SA-Mod-Manager-0.9.6-debug.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk SA-Mod-Manager-0.9.7-debug.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: SA-Mod-Manager-0.9.6
-          path: SA-Mod-Manager-0.9.6-debug.apk
+          name: SA-Mod-Manager-0.9.7
+          path: SA-Mod-Manager-0.9.7-debug.apk
           retention-days: 7

@@ -22,6 +22,14 @@ public final class CleoFileAuditTest{
         for(byte[] w:badWait)if(CleoFileAudit.inspect(w).valid)throw new AssertionError("invalid WAIT");
         String rejected=CleoFileAudit.inspectFxt("GOOD Hello\nTOOLONG8 Test\nEMPTY\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
         if(!rejected.contains("Línea 2:")||!rejected.contains("Línea 3:"))throw new AssertionError(rejected);
+        byte[] named={(byte)0xa4,3,9,'T','E','S','T',0,0,0,0,6,0,3,0,0,4,-1,6,0,3,1,0,5,(byte)0xf4,1,0x4e,0};
+        if(!CleoFileAudit.inspect(named).valid)throw new AssertionError("named locals");
+        byte[] sub={0x50,0,1,(byte)0xf4,-1,-1,-1,0x55,0x66,0x77,0x55,0x66,0x51,0};
+        String flow=CleoFileAudit.diagnosticPrefix(sub);
+        if(!flow.contains("0x000C")||!flow.contains("RETURN")||flow.contains("6655"))throw new AssertionError(flow);
+        byte[] cmp={0x29,(byte)0x80,3,0,0,4,2,0x19,0,3,0,0,4,4,0x4e,0};
+        String comp=CleoFileAudit.diagnosticPrefix(cmp);
+        if(!comp.contains("NOT LOCAL_INT_GREATER_OR_EQUAL")||!comp.contains("LOCAL_INT_GREATER"))throw new AssertionError(comp);
         byte[] many=new byte[8192];
         CleoFileAudit.Result limit=CleoFileAudit.inspect(many);
         if(limit.valid||!limit.report.contains("256 instrucciones"))throw new AssertionError("instruction cap");

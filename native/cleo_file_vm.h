@@ -6,8 +6,8 @@
 
 namespace samm {
 constexpr size_t max_bytes=4096, max_ops=256, max_locals=32;
-enum class Kind { Nop, Wait, Platform, End };
-struct Op { Kind kind; uint32_t arg; };
+enum class Kind { Nop, Wait, Platform, Name, SetLocal, End };
+struct Op { Kind kind; uint32_t arg; int32_t value=0; };
 inline uint16_t u16(const uint8_t* p){return uint16_t(p[0])|(uint16_t(p[1])<<8);}
 inline uint32_t u32(const uint8_t* p){return uint32_t(p[0])|(uint32_t(p[1])<<8)|(uint32_t(p[2])<<16)|(uint32_t(p[3])<<24);}
 inline bool parse(const uint8_t* p,size_t n,std::vector<Op>& output,const char*& error){
@@ -29,6 +29,19 @@ inline bool parse(const uint8_t* p,size_t n,std::vector<Op>& output,const char*&
             i+=width;
             if(ms>10000||wait_total>30000-ms){error="WAIT exceeds bounds";return false;}
             wait_total+=ms;tmp.push_back({Kind::Wait,ms});
+        }else if(opcode==0x03a4){
+            if(n-i<9||p[i]!=9){error="SCRIPT_NAME requires fixed 8-byte label";return false;}
+            i+=9;tmp.push_back({Kind::Name,0});
+        }else if(opcode==0x0006){
+            if(n-i<4||p[i]!=3){error="SET_LOCAL requires local destination";return false;}
+            const uint16_t local=u16(p+i+1);i+=3;
+            if(local>=max_locals){error="local index outside bounds";return false;}
+            const uint8_t type=p[i++];
+            const size_t width=type==1?4:type==4?1:type==5?2:0;
+            if(!width||n-i<width){error="SET_LOCAL requires integer literal";return false;}
+            const uint32_t bits=width==1?p[i]:width==2?u16(p+i):u32(p+i);
+            const int64_t signed_value=(p[i+width-1]&0x80)?int64_t(bits)-(int64_t(1)<<(width*8)):int64_t(bits);
+            i+=width;tmp.push_back({Kind::SetLocal,local,static_cast<int32_t>(signed_value)});
         }else if(opcode==0x0dd5){
             if(n-i<3||p[i]!=3){error="get_platform requires local operand";return false;}
             const uint16_t local=u16(p+i+1);i+=3;
@@ -54,6 +67,8 @@ struct Vm {
             const Op op=ops[pc++];
             switch(op.kind){
                 case Kind::Nop:++nops;break;
+                case Kind::Name:break; // metadata only; never rename native game threads
+                case Kind::SetLocal:locals[op.arg]=op.value;break;
                 case Kind::Platform:locals[op.arg]=1;++platforms;break;
                 case Kind::Wait:wake=now+op.arg;waiting=true;++yields;return;
                 case Kind::End:done=true;return;

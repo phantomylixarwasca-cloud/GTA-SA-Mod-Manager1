@@ -35,6 +35,11 @@ int main(){
     assert(!parse(neg8,sizeof neg8,out,err));
     assert(!parse(neg16,sizeof neg16,out,err));
     assert(!parse(cut16,sizeof cut16,out,err));
+    const uint8_t named[]={0xa4,3,9,'T','E','S','T',0,0,0,0,6,0,3,0,0,4,0xff,6,0,3,1,0,5,0xf4,1,0x4e,0};
+    Vm namedVm;assert(parse(named,sizeof named,namedVm.ops,err));namedVm.tick(0);
+    assert(namedVm.done&&namedVm.locals[0]==-1&&namedVm.locals[1]==500);
+    const uint8_t badSet[]={6,0,2,0,0,4,1,0x4e,0};
+    assert(!parse(badSet,sizeof badSet,out,err));
     const uint8_t zero[]={1,0,1,0,0,0,0,0x4e,0};
     Vm z;assert(parse(zero,sizeof zero,z.ops,err));z.tick(1);assert(!z.done);z.tick(1);assert(z.done);
 }
