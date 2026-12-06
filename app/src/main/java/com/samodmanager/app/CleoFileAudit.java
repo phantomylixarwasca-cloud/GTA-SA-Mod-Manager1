@@ -46,11 +46,18 @@ final class CleoFileAudit {
         if(!sizeAllowed)report.append("Solo análisis: supera el límite experimental de ejecución de 4096 bytes.\n");
         report.append("\nPrefijo de instrucciones reconocido:\n");
         int i=0,count=0;long wait=0;
+        int remaining=0;boolean needBranch=false;
+        java.util.Set<Integer> entries=new java.util.HashSet<>();
+        java.util.List<Integer> targets=new java.util.ArrayList<>();
         while(i<b.length){
             int offset=i;
             if(count++>=256)return fail(report,b,offset,"Límite de 256 instrucciones del intérprete; no se presupone el formato restante");
             if(b.length-i<2)return fail(report,b,offset,"Opcode truncado");
+            if(remaining==0&&!needBranch)entries.add(offset);
             int op=u16(b,i);i+=2;
+            boolean cmp=op==0x0019||op==0x0029||op==0x8019||op==0x8029;
+            if((remaining>0&&!cmp)||(needBranch&&remaining==0&&op!=0x004d)||(remaining==0&&cmp)||(!needBranch&&op==0x004d))
+                return fail(report,b,offset,"Secuencia IF no admitida");
             report.append(String.format(Locale.ROOT,"%04X · %04X ",offset,op));
             switch(op){
                 case 0:report.append("NOP\n");break;
@@ -66,7 +73,19 @@ final class CleoFileAudit {
                 case 0x03a4:
                     if(b.length-i<9||u(b[i])!=9)return fail(report,b,offset,"SCRIPT_NAME requiere etiqueta fija de 8 bytes");
                     i+=9;report.append("SCRIPT_NAME (metadato)\n");break;
-                case 0x0006:
+                case 0x00d6:
+                    if(b.length-i<2||u(b[i])!=4)return fail(report,b,offset,"IF requiere modo int8");
+                    int mode=u(b[i+1]);i+=2;
+                    if(mode>7&&(mode<21||mode>27))return fail(report,b,offset,"Modo IF fuera de rango");
+                    remaining=mode<=7?mode+1:mode-19;needBranch=true;
+                    report.append("IF ").append(mode>=21?"OR ":"AND ").append(remaining).append("\n");break;
+                case 0x004d:case 0x0002:
+                    if(b.length-i<5||u(b[i])!=1)return fail(report,b,offset,"Salto requiere etiqueta int32");
+                    long label=(int)u32(b,i+1);i+=5;
+                    if(label>=0||-label>=b.length)return fail(report,b,offset,"Solo destinos negativos dentro del script");
+                    targets.add((int)-label);needBranch=false;
+                    report.append(op==0x004d?"JUMP_IF_FALSE ":"JUMP ").append(-label).append("\n");break;
+                case 0x0006:case 0x0019:case 0x0029:case 0x8019:case 0x8029:
                     if(b.length-i<4||u(b[i])!=3)return fail(report,b,offset,"SET_LOCAL requiere destino local");
                     int dst=u16(b,i+1);i+=3;
                     if(dst>=32)return fail(report,b,offset,"Variable fuera de rango");
@@ -74,7 +93,12 @@ final class CleoFileAudit {
                     if(literalWidth==0||b.length-i<literalWidth)return fail(report,b,offset,"SET_LOCAL requiere entero literal");
                     long bits=literalWidth==1?u(b[i]):literalWidth==2?u16(b,i):u32(b,i);
                     long value=(u(b[i+literalWidth-1])&128)!=0?bits-(1L<<(literalWidth*8)):bits;
-                    i+=literalWidth;report.append("SET_LOCAL ").append(dst).append("@ = ").append(value).append("\n");break;
+                    i+=literalWidth;
+                    if(cmp){
+                        remaining--;
+                        report.append((op&0x8000)!=0?"NOT ":"").append("COMPARE ").append(dst).append("@ ").append((op&0x7fff)==0x0019?"> ":">= ").append(value).append("\n");
+                    }else report.append("SET_LOCAL ").append(dst).append("@ = ").append(value).append("\n");
+                    break;
                 case 0x0dd5:
                     if(b.length-i<3||u(b[i])!=3)return fail(report,b,offset,"GET_PLATFORM requiere variable local");
                     int local=u16(b,i+1);i+=3;
@@ -82,6 +106,7 @@ final class CleoFileAudit {
                     report.append("GET_PLATFORM ").append(local).append("@\n");break;
                 case 0x004e:
                     if(i!=b.length)return fail(report,b,offset,"Datos después de TERMINATE");
+                    for(int target:targets)if(!entries.contains(target))return fail(report,b,target,"Salto a destino no alineado o interior de IF");
                     report.append("TERMINATE\n\nCompatible con el intérprete limitado SAMM. Instrucciones: ").append(count).append(". WAIT total: ").append(wait).append(" ms.");
                     if(!sizeAllowed)return fail(report,b,offset,"Supera el límite de ejecución");
                     return new Result(true,report.toString());
@@ -93,10 +118,12 @@ final class CleoFileAudit {
     // Read-only fixed-arity metadata; never used by the execution allowlist.
     private static int argc(int op){
         switch(op){
-            case 0x0000:case 0x004e:case 0x0051:return 0;
+            case 0x0000:case 0x004e:case 0x0051:case 0x0df3:return 0;
             case 0x0001:case 0x0002:case 0x004d:case 0x0050:case 0x00d6:
-            case 0x0256:case 0x00df:case 0x03a4:case 0x0dd5:return 1;
+            case 0x0256:case 0x00df:case 0x03a4:case 0x0dd5:case 0x0df5:case 0x0df6:return 1;
             case 0x0004:case 0x0005:case 0x0006:case 0x0007:case 0x0019:case 0x0029:case 0x0038:case 0x0039:return 2;
+            case 0x0ddc:case 0x0ddd:case 0x0df2:case 0x0df4:return 2;
+            case 0x0de0:return 3;
             case 0x00a0:return 4;
             default:return -1;
         }
@@ -109,6 +136,8 @@ final class CleoFileAudit {
             case 0x00d6:return "IF";case 0x0256:return "PLAYER_DEFINED";
             case 0x00df:return "ACTOR_DRIVING";case 0x03a4:return "SCRIPT_NAME";
             case 0x00a0:return "GET_ACTOR_COORDINATES";case 0x0dd5:return "GET_PLATFORM";
+            case 0x0ddd:return "GET_MUTEX_VAR";case 0x0ddc:return "SET_MUTEX_VAR";
+            case 0x0df2:return "CREATE_MENU";case 0x0df3:return "DELETE_MENU";case 0x0df4:return "GET_MENU_TOUCHED_ITEM";case 0x0df5:return "SET_MENU_ACTIVE_ITEM";case 0x0df6:return "GET_MENU_ACTIVE_ITEM";case 0x0de0:return "GET_TOUCH_POINT_STATE";
             case 0x0006:return "SET_LOCAL_INT";case 0x0019:return "LOCAL_INT_GREATER";case 0x0029:return "LOCAL_INT_GREATER_OR_EQUAL";
             default:return "SCM";
         }

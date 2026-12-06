@@ -54,7 +54,7 @@ samm::Vm imported_vm;
 Clock::time_point imported_start{};
 bool file_probe_started=false,file_running=false;
 Clock::time_point file_started{};
-const uint8_t fixture_csa[]={0xd5,0x0d,3,0,0,1,0,1,0xf4,1,0,0,0xd5,0x0d,3,1,0,0x4e,0};
+const uint8_t fixture_csa[]={213,13,3,0,0,214,0,4,21,41,0,3,0,0,4,2,25,0,3,0,0,4,0,77,0,1,221,255,255,255,213,13,3,1,0,1,0,5,244,1,78,0};
 const uint8_t fixture_csi[]={0,0,0x4e,0};
 // 0000 NOP; 0DD5 get_platform 0@ (type 03, uint16 index 0); 004E terminate.
 alignas(16) uint8_t script[]={0x00,0x00,0xd5,0x0d,0x03,0x00,0x00,0x4e,0x00};
@@ -108,12 +108,12 @@ void file_tick(){
         std::vector<samm::Op> interactive;
         if(load_fixture("samm-probe.csi",fixture_csi,sizeof(fixture_csi),interactive))
             log("CSI validated; manual activation not implemented, not executed.");
-        if(!load_fixture("samm-probe.csa",fixture_csa,sizeof(fixture_csa),file_vm.ops))return;
+        if(!load_fixture("samm-flow-probe.csa",fixture_csa,sizeof(fixture_csa),file_vm.ops))return;
         file_running=true;file_started=Clock::now();
         log("CSA autostart: isolated allowlist interpreter on game scheduler; no external bytecode passed to native VM.");
     }
     if(!file_running){
-        if(!imported_started&&file_vm.done){
+        if(!imported_started&&file_vm.done&&!file_vm.fault){
             imported_started=true;
             if(load_fixture("samm-import.csa",nullptr,0,imported_vm.ops)){
                 imported_running=true;imported_start=Clock::now();
@@ -125,6 +125,7 @@ void file_tick(){
             imported_vm.tick(static_cast<uint64_t>(elapsed));
             if(imported_vm.done){
                 imported_running=false;
+                if(imported_vm.fault){log("IMPORT CSA STOPPED: execution budget exceeded.");return;}
                 char msg[240];snprintf(msg,sizeof(msg),"PASS: IMPORT CSA TERMINATE; platforms=%u WAIT=%u NOP=%u 0@=%d 1@=%d wall_ms=%lld.",imported_vm.platforms,imported_vm.yields,imported_vm.nops,imported_vm.locals[0],imported_vm.locals[1],static_cast<long long>(elapsed));log(msg);
             }
         }
@@ -134,9 +135,11 @@ void file_tick(){
     file_vm.tick(static_cast<uint64_t>(ms));
     if(file_vm.done){
         file_running=false;
+        if(file_vm.fault){log("CSA STOPPED: execution budget exceeded.");return;}
         char msg[256];snprintf(msg,sizeof(msg),
             "PASS: CSA TERMINATE; platforms=%u WAIT=%u NOP=%u 0@=%d 1@=%d wall_ms=%lld.",
             file_vm.platforms,file_vm.yields,file_vm.nops,file_vm.locals[0],file_vm.locals[1],static_cast<long long>(ms));log(msg);
+        snprintf(msg,sizeof(msg),"FLOW: branches=%u taken=%u steps=%u.",file_vm.branches,file_vm.taken,file_vm.executed);log(msg);
     }
 }
 template<class T> T checked(void* h,const char* name,uintptr_t rva,const uint8_t* signature,size_t n){
@@ -320,7 +323,7 @@ void draw(){
 __attribute__((constructor)) void init(){
     const char* path=getenv("ML_PLUGIN_DIR");
     if(path&&*path){plugin_dir()=path;report_path()=std::string(path)+"/samm-cleo-test.log";if(FILE* f=fopen(report_path().c_str(),"w"))fclose(f);}
-    log("SAMM CLEO ARM64 test v0.9; bounded imported CSA runner, CSI validation only.");
+    log("SAMM CLEO ARM64 test v0.10; bounded imported CSA runner, CSI validation only.");
     void* game=dlopen("libGame.so",RTLD_NOW|RTLD_NOLOAD);
     void* loader=dlopen("libmodloader.so",RTLD_NOW|RTLD_NOLOAD);
     if(!game||!loader){log("BLOCKED: game or Mod Loader not loaded.");return;}

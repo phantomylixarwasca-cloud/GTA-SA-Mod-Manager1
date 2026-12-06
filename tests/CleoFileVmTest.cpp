@@ -40,6 +40,14 @@ int main(){
     assert(namedVm.done&&namedVm.locals[0]==-1&&namedVm.locals[1]==500);
     const uint8_t badSet[]={6,0,2,0,0,4,1,0x4e,0};
     assert(!parse(badSet,sizeof badSet,out,err));
+    const uint8_t flow[]={213,13,3,0,0,214,0,4,21,41,0,3,0,0,4,2,25,0,3,0,0,4,0,77,0,1,221,255,255,255,213,13,3,1,0,1,0,5,244,1,78,0};
+    Vm f;assert(parse(flow,sizeof flow,f.ops,err));f.tick(0);assert(!f.done&&f.locals[1]==1&&f.branches==1&&f.taken==0);f.tick(500);assert(f.done&&!f.fault);
+    std::vector<uint8_t> falseFlow(flow,flow+sizeof flow);falseFlow[22]=5;
+    Vm ff;assert(parse(falseFlow.data(),falseFlow.size(),ff.ops,err));ff.tick(0);assert(ff.locals[1]==0&&ff.taken==1);ff.tick(500);assert(ff.done&&!ff.fault);
+    falseFlow[26]=0xf7; // target 9: comparison interior
+    assert(!parse(falseFlow.data(),falseFlow.size(),out,err));
+    const uint8_t loop[]={0,0,0,0,2,0,1,0xfe,0xff,0xff,0xff,0x4e,0};
+    Vm l;assert(parse(loop,sizeof loop,l.ops,err));for(int i=0;i<200&&!l.done;i++)l.tick(i);assert(l.done&&l.fault);
     const uint8_t zero[]={1,0,1,0,0,0,0,0x4e,0};
     Vm z;assert(parse(zero,sizeof zero,z.ops,err));z.tick(1);assert(!z.done);z.tick(1);assert(z.done);
 }

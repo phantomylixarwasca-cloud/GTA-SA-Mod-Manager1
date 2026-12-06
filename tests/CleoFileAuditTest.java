@@ -30,6 +30,12 @@ public final class CleoFileAuditTest{
         byte[] cmp={0x29,(byte)0x80,3,0,0,4,2,0x19,0,3,0,0,4,4,0x4e,0};
         String comp=CleoFileAudit.diagnosticPrefix(cmp);
         if(!comp.contains("NOT LOCAL_INT_GREATER_OR_EQUAL")||!comp.contains("LOCAL_INT_GREATER"))throw new AssertionError(comp);
+        byte[] conditions={(byte)213,13,3,0,0,(byte)214,0,4,21,41,0,3,0,0,4,2,25,0,3,0,0,4,0,77,0,1,(byte)221,(byte)255,(byte)255,(byte)255,(byte)213,13,3,1,0,1,0,5,(byte)244,1,78,0};
+        if(!CleoFileAudit.inspect(conditions).valid)throw new AssertionError(CleoFileAudit.inspect(conditions).report);
+        conditions[26]=(byte)0xf7;
+        if(CleoFileAudit.inspect(conditions).valid)throw new AssertionError("interior jump");
+        byte[] mutex={(byte)0xdd,0x0d,3,0,0,4,0,0x4e,0};
+        if(!CleoFileAudit.diagnosticPrefix(mutex).contains("GET_MUTEX_VAR")||CleoFileAudit.inspect(mutex).valid)throw new AssertionError("mutex audit only");
         byte[] many=new byte[8192];
         CleoFileAudit.Result limit=CleoFileAudit.inspect(many);
         if(limit.valid||!limit.report.contains("256 instrucciones"))throw new AssertionError("instruction cap");
