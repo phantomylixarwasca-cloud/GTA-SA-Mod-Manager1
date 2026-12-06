@@ -21,13 +21,13 @@ void** active=nullptr;
 void** idle=nullptr;
 void* hook_stub=nullptr;
 std::atomic<bool> attempted{false};
-std::string report_path;
+std::string& report_path(){static std::string value;return value;}
 alignas(16) uint8_t script[]={0x00,0x00,0x4e,0x00,0x4e,0x00};
 
 void log(const char* message){
     __android_log_print(ANDROID_LOG_INFO,"SAMM-CLEO", "%s",message);
-    if(!report_path.empty()){
-        if(FILE* f=fopen(report_path.c_str(),"a")){fprintf(f,"%s\n",message);fclose(f);}
+    if(!report_path().empty()){
+        if(FILE* f=fopen(report_path().c_str(),"a")){fprintf(f,"%s\n",message);fclose(f);}
     }
 }
 template<class T> T checked(void* h,const char* name,uintptr_t rva,const uint8_t* signature,size_t n){
@@ -71,7 +71,7 @@ void draw(){
 }
 __attribute__((constructor)) void init(){
     const char* path=getenv("ML_PLUGIN_DIR");
-    if(path&&*path){report_path=std::string(path)+"/samm-cleo-test.log";if(FILE* f=fopen(report_path.c_str(),"w"))fclose(f);}
+    if(path&&*path){report_path()=std::string(path)+"/samm-cleo-test.log";if(FILE* f=fopen(report_path().c_str(),"w"))fclose(f);}
     log("SAMM CLEO ARM64 synthetic test v0.1; no external scripts executed.");
     void* game=dlopen("libGame.so",RTLD_NOW|RTLD_NOLOAD);
     void* loader=dlopen("libmodloader.so",RTLD_NOW|RTLD_NOLOAD);
