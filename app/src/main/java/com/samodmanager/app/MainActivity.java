@@ -157,6 +157,7 @@ public class MainActivity extends Activity {
         add(loaderPanel,title("Preparar Mod Loader 2.11 · ARM64",20));
         add(loaderPanel,text("Importa el ZIP original del cargador y exporta una copia firmada de GTA SA. No modifica ni desinstala el juego. Antes de cambiar de APK, exporta y verifica tus partidas.",14,MUTED));
         add(loaderPanel,button("Preparar APK con Mod Loader",()->pickLoader()));
+        add(loaderPanel,button("Diagnosticar motor CLEO ARM64 (solo lectura)",()->probeCleoAbi()));
         add(root,loaderPanel);
         importButton=button("＋  Importar mod ZIP / RAR",()->{
             Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -1058,6 +1059,26 @@ public class MainActivity extends Activity {
             if(c!=null&&c.moveToFirst())return c.getString(0);
         }catch(Exception ignored){}
         return "Archivo comprimido";
+    }
+    private void probeCleoAbi(){
+        runBusy("Diagnóstico CLEO ARM64",()->{
+            String report;
+            try{
+                PackageInfo info=getPackageManager().getPackageInfo(GAME,0);
+                if(info.applicationInfo==null||info.applicationInfo.sourceDir==null)throw new IOException("GTA SA no disponible.");
+                List<File> apks=new ArrayList<>();
+                apks.add(new File(info.applicationInfo.sourceDir));
+                if(info.applicationInfo.splitSourceDirs!=null)for(String split:info.applicationInfo.splitSourceDirs)apks.add(new File(split));
+                report=CleoAbiProbe.inspectInstalled(apks,getCacheDir(),info.versionName);
+            }catch(Exception e){report="Diagnóstico CLEO no completado: "+e.getMessage();}
+            final String message=report;
+            runOnUiThread(()->{
+                if(isFinishing()||isDestroyed())return;
+                new AlertDialog.Builder(this).setTitle("Diagnóstico CLEO ARM64").setMessage(message)
+                    .setNeutralButton("Copiar informe",(d,w)->copyToClipboard("Diagnóstico CLEO ARM64",message))
+                    .setPositiveButton("Cerrar",null).show();
+            });
+        });
     }
     private void pickLoader(){
         new AlertDialog.Builder(this).setTitle("Preparar copia local de GTA SA")
