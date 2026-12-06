@@ -1,7 +1,7 @@
 name: Android APK
 on:
   push:
-    branches: [main, feature/direct-storage-0.3.8, feature/0.3.9-diagnostics-modloader, feature/modpack-modules-savegames-0.4.0, feature/savegame-discovery-0.4.1, feature/savegame-manager-0.4.2, feature/automatic-mod-installer-0.5.0, feature/img-resource-installer-0.6.0, feature/img-add-new-resources-0.7.0, feature/img-add-new-resources-0.7.1, feature/texdb-txd-import-0.7.2, feature/dff-texture-resolver-0.7.6, fix/modpack-install-paths-0.7.9, fix/obb-auto-inventory-0.8.0, feature/cleo-scheduler-0.8.9, feature/cleo-runtime-0.9.0, feature/cleo-wait-0.9.1]
+    branches: [main, feature/direct-storage-0.3.8, feature/0.3.9-diagnostics-modloader, feature/modpack-modules-savegames-0.4.0, feature/savegame-discovery-0.4.1, feature/savegame-manager-0.4.2, feature/automatic-mod-installer-0.5.0, feature/img-resource-installer-0.6.0, feature/img-add-new-resources-0.7.0, feature/img-add-new-resources-0.7.1, feature/texdb-txd-import-0.7.2, feature/dff-texture-resolver-0.7.6, fix/modpack-install-paths-0.7.9, fix/obb-auto-inventory-0.8.0, feature/cleo-scheduler-0.8.9, feature/cleo-runtime-0.9.0, feature/cleo-wait-0.9.1, feature/cleo-file-loader-0.9.2]
   workflow_dispatch:
 permissions:
   actions: read
@@ -58,6 +58,10 @@ jobs:
           java -cp /tmp/mod-tests com.samodmanager.app.GameAssetSourceTest
           java -cp /tmp/mod-tests com.samodmanager.app.LooseModPreparerTest
           java -cp /tmp/mod-tests com.samodmanager.app.CleoAbiProbeTest
+      - name: Test bounded CLEO file parser and VM
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror tests/CleoFileVmTest.cpp -o /tmp/cleo-file-test
+          /tmp/cleo-file-test
       - name: Build ARM64 CLEO synthetic test plugin
         run: |
           NDK="$ANDROID_HOME/ndk/27.2.12479018"
@@ -71,9 +75,9 @@ jobs:
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
       - name: Name APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk SA-Mod-Manager-0.9.1-debug.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk SA-Mod-Manager-0.9.2-debug.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: SA-Mod-Manager-0.9.1
-          path: SA-Mod-Manager-0.9.1-debug.apk
+          name: SA-Mod-Manager-0.9.2
+          path: SA-Mod-Manager-0.9.2-debug.apk
           retention-days: 7

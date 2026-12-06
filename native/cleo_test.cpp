@@ -10,6 +10,11 @@
 #include <atomic>
 #include <string>
 #include <chrono>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <cerrno>
+#include "cleo_file_vm.h"
 
 namespace {
 using Start = void*(*)(uint8_t*);
@@ -42,6 +47,12 @@ void** idle=nullptr;
 void* hook_stub=nullptr;
 std::atomic<bool> attempted{false};
 std::string& report_path(){static std::string value;return value;}
+std::string& plugin_dir(){static std::string value;return value;}
+samm::Vm file_vm;
+bool file_probe_started=false,file_running=false;
+Clock::time_point file_started{};
+const uint8_t fixture_csa[]={0xd5,0x0d,3,0,0,1,0,1,0xf4,1,0,0,0xd5,0x0d,3,1,0,0x4e,0};
+const uint8_t fixture_csi[]={0,0,0x4e,0};
 // 0000 NOP; 0DD5 get_platform 0@ (type 03, uint16 index 0); 004E terminate.
 alignas(16) uint8_t script[]={0x00,0x00,0xd5,0x0d,0x03,0x00,0x00,0x4e,0x00};
 // Native bytecode only: WAIT 500, WAIT 500, TERMINATE.
@@ -54,6 +65,58 @@ void log(const char* message){
     __android_log_print(ANDROID_LOG_INFO,"SAMM-CLEO", "%s",message);
     if(!report_path().empty()){
         if(FILE* f=fopen(report_path().c_str(),"a")){fprintf(f,"%s\n",message);fclose(f);}
+    }
+}
+// Files are generated once for the controlled probe, never overwritten.
+bool load_fixture(const char* name,const uint8_t* fixture,size_t size,std::vector<samm::Op>& ops){
+    if(plugin_dir().empty()){log("FILE BLOCKED: no plugin directory.");return false;}
+    const std::string path=plugin_dir()+"/"+name;
+    int fd=open(path.c_str(),O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC|O_NOFOLLOW,0600);
+    if(fd>=0){
+        size_t sent=0;while(sent<size){ssize_t n=write(fd,fixture+sent,size-sent);if(n<0&&errno==EINTR)continue;if(n<=0)break;sent+=size_t(n);}
+        close(fd);
+        if(sent!=size){log("FILE FAIL: incomplete fixture write.");return false;}
+    }else if(errno!=EEXIST){log("FILE FAIL: cannot create fixture.");return false;}
+    fd=open(path.c_str(),O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK);
+    if(fd<0){log("FILE BLOCKED: cannot open regular fixture.");return false;}
+    struct stat st{};
+    if(fstat(fd,&st)!=0||!S_ISREG(st.st_mode)||st.st_size<2||st.st_size>static_cast<off_t>(samm::max_bytes)){
+        close(fd);log("FILE BLOCKED: invalid file type or size.");return false;
+    }
+    std::array<uint8_t,samm::max_bytes+1> data{};
+    size_t used=0;while(used<data.size()){
+        ssize_t n=read(fd,data.data()+used,data.size()-used);
+        if(n<0&&errno==EINTR)continue;
+        if(n<0){close(fd);log("FILE FAIL: read error.");return false;}
+        if(n==0)break;used+=size_t(n);
+    }
+    close(fd);
+    if(used!=static_cast<size_t>(st.st_size)){log("FILE BLOCKED: size changed during read.");return false;}
+    const char* error=nullptr;
+    if(!samm::parse(data.data(),used,ops,error)){
+        char msg[160];snprintf(msg,sizeof(msg),"FILE REJECTED %s: %s.",name,error);log(msg);return false;
+    }
+    char msg[160];snprintf(msg,sizeof(msg),"PASS: FILE %s validated; bytes=%zu, instructions=%zu.",name,used,ops.size());log(msg);return true;
+}
+void file_tick(){
+    if(!file_probe_started){
+        if(!completion_seen||!locals_preserved||!scheduled_platform_pass)return;
+        file_probe_started=true;
+        std::vector<samm::Op> interactive;
+        if(load_fixture("samm-probe.csi",fixture_csi,sizeof(fixture_csi),interactive))
+            log("CSI validated; manual activation not implemented, not executed.");
+        if(!load_fixture("samm-probe.csa",fixture_csa,sizeof(fixture_csa),file_vm.ops))return;
+        file_running=true;file_started=Clock::now();
+        log("CSA autostart: isolated allowlist interpreter on game scheduler; no external bytecode passed to native VM.");
+    }
+    if(!file_running)return;
+    const auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-file_started).count();
+    file_vm.tick(static_cast<uint64_t>(ms));
+    if(file_vm.done){
+        file_running=false;
+        char msg[256];snprintf(msg,sizeof(msg),
+            "PASS: CSA TERMINATE; platforms=%u WAIT=%u NOP=%u 0@=%d 1@=%d wall_ms=%lld.",
+            file_vm.platforms,file_vm.yields,file_vm.nops,file_vm.locals[0],file_vm.locals[1],static_cast<long long>(ms));log(msg);
     }
 }
 template<class T> T checked(void* h,const char* name,uintptr_t rva,const uint8_t* signature,size_t n){
@@ -160,6 +223,7 @@ void hooked_process(void* s){
 void hooked_scripts_process(){
     if(scheduled_handle)++scripts_process_hits;
     original_scripts_process();
+    file_tick();
 }
 void log_process_counts(){
     char buf[256];snprintf(buf,sizeof(buf),
@@ -235,8 +299,8 @@ void draw(){
 }
 __attribute__((constructor)) void init(){
     const char* path=getenv("ML_PLUGIN_DIR");
-    if(path&&*path){report_path()=std::string(path)+"/samm-cleo-test.log";if(FILE* f=fopen(report_path().c_str(),"w"))fclose(f);}
-    log("SAMM CLEO ARM64 synthetic test v0.5; no external scripts executed.");
+    if(path&&*path){plugin_dir()=path;report_path()=std::string(path)+"/samm-cleo-test.log";if(FILE* f=fopen(report_path().c_str(),"w"))fclose(f);}
+    log("SAMM CLEO ARM64 test v0.6; bounded CSA fixture runner, CSI validation only.");
     void* game=dlopen("libGame.so",RTLD_NOW|RTLD_NOLOAD);
     void* loader=dlopen("libmodloader.so",RTLD_NOW|RTLD_NOLOAD);
     if(!game||!loader){log("BLOCKED: game or Mod Loader not loaded.");return;}
