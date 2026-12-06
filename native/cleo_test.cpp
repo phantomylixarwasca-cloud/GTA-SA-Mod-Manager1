@@ -49,6 +49,9 @@ std::atomic<bool> attempted{false};
 std::string& report_path(){static std::string value;return value;}
 std::string& plugin_dir(){static std::string value;return value;}
 samm::Vm file_vm;
+bool imported_started=false,imported_running=false;
+samm::Vm imported_vm;
+Clock::time_point imported_start{};
 bool file_probe_started=false,file_running=false;
 Clock::time_point file_started{};
 const uint8_t fixture_csa[]={0xd5,0x0d,3,0,0,1,0,1,0xf4,1,0,0,0xd5,0x0d,3,1,0,0x4e,0};
@@ -71,14 +74,14 @@ void log(const char* message){
 bool load_fixture(const char* name,const uint8_t* fixture,size_t size,std::vector<samm::Op>& ops){
     if(plugin_dir().empty()){log("FILE BLOCKED: no plugin directory.");return false;}
     const std::string path=plugin_dir()+"/"+name;
-    int fd=open(path.c_str(),O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC|O_NOFOLLOW,0600);
+    int fd=fixture?open(path.c_str(),O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC|O_NOFOLLOW,0600):-1;
     if(fd>=0){
         size_t sent=0;while(sent<size){ssize_t n=write(fd,fixture+sent,size-sent);if(n<0&&errno==EINTR)continue;if(n<=0)break;sent+=size_t(n);}
         close(fd);
         if(sent!=size){log("FILE FAIL: incomplete fixture write.");return false;}
-    }else if(errno!=EEXIST){log("FILE FAIL: cannot create fixture.");return false;}
+    }else if(fixture&&errno!=EEXIST){log("FILE FAIL: cannot create fixture.");return false;}
     fd=open(path.c_str(),O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK);
-    if(fd<0){log("FILE BLOCKED: cannot open regular fixture.");return false;}
+    if(fd<0){log(!fixture&&errno==ENOENT?"IMPORT: no CSA selected.":"FILE BLOCKED: cannot open regular script.");return false;}
     struct stat st{};
     if(fstat(fd,&st)!=0||!S_ISREG(st.st_mode)||st.st_size<2||st.st_size>static_cast<off_t>(samm::max_bytes)){
         close(fd);log("FILE BLOCKED: invalid file type or size.");return false;
@@ -109,7 +112,24 @@ void file_tick(){
         file_running=true;file_started=Clock::now();
         log("CSA autostart: isolated allowlist interpreter on game scheduler; no external bytecode passed to native VM.");
     }
-    if(!file_running)return;
+    if(!file_running){
+        if(!imported_started&&file_vm.done){
+            imported_started=true;
+            if(load_fixture("samm-import.csa",nullptr,0,imported_vm.ops)){
+                imported_running=true;imported_start=Clock::now();
+                log("IMPORT CSA autostart: validated file, isolated VM.");
+            }
+        }
+        if(imported_running){
+            const auto elapsed=std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-imported_start).count();
+            imported_vm.tick(static_cast<uint64_t>(elapsed));
+            if(imported_vm.done){
+                imported_running=false;
+                char msg[240];snprintf(msg,sizeof(msg),"PASS: IMPORT CSA TERMINATE; platforms=%u WAIT=%u NOP=%u 0@=%d 1@=%d wall_ms=%lld.",imported_vm.platforms,imported_vm.yields,imported_vm.nops,imported_vm.locals[0],imported_vm.locals[1],static_cast<long long>(elapsed));log(msg);
+            }
+        }
+        return;
+    }
     const auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-file_started).count();
     file_vm.tick(static_cast<uint64_t>(ms));
     if(file_vm.done){
@@ -300,7 +320,7 @@ void draw(){
 __attribute__((constructor)) void init(){
     const char* path=getenv("ML_PLUGIN_DIR");
     if(path&&*path){plugin_dir()=path;report_path()=std::string(path)+"/samm-cleo-test.log";if(FILE* f=fopen(report_path().c_str(),"w"))fclose(f);}
-    log("SAMM CLEO ARM64 test v0.6; bounded CSA fixture runner, CSI validation only.");
+    log("SAMM CLEO ARM64 test v0.7; bounded imported CSA runner, CSI validation only.");
     void* game=dlopen("libGame.so",RTLD_NOW|RTLD_NOLOAD);
     void* loader=dlopen("libmodloader.so",RTLD_NOW|RTLD_NOLOAD);
     if(!game||!loader){log("BLOCKED: game or Mod Loader not loaded.");return;}

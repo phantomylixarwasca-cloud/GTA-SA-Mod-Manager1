@@ -27,7 +27,7 @@ import org.json.*;
 
 public class MainActivity extends Activity {
     private static final String GAME = "com.rockstargames.gtasa";
-    private static final int PICK = 100, EXPORT_SAVE = 101, IMPORT_SAVE = 102, PICK_LOADER = 103, EXPORT_LOADER = 104;
+    private static final int PICK = 100, EXPORT_SAVE = 101, IMPORT_SAVE = 102, PICK_LOADER = 103, EXPORT_LOADER = 104, PICK_CLEO = 105;
     private Uri pendingLoader;
     private static final int BG = 0xff101418, PANEL = 0xff20282e, ACCENT = 0xffa6e47a, MUTED = 0xffb1bfc7;
     private LinearLayout root, catalog;
@@ -159,6 +159,8 @@ public class MainActivity extends Activity {
         add(loaderPanel,button("Preparar APK con Mod Loader",()->pickLoader()));
         add(loaderPanel,button("Diagnosticar motor CLEO ARM64 (solo lectura)",()->probeCleoAbi()));
         add(loaderPanel,button("Instalar prueba nativa CLEO ARM64",()->confirmCleoTest()));
+        add(loaderPanel,button("Analizar / importar CSA o CSI",()->pickCleoFile()));
+        add(loaderPanel,button("Retirar CSA importado",()->removeImportedCleo()));
         add(loaderPanel,button("Leer informe de prueba CLEO",()->readCleoTest()));
         add(loaderPanel,button("Retirar prueba nativa CLEO",()->removeCleoTest()));
         add(root,loaderPanel);
@@ -1118,6 +1120,85 @@ public class MainActivity extends Activity {
             }catch(Exception e){showSaveOperationResult("CLEO no confirmado",result);}
         });
     }
+    private void pickCleoFile(){
+        Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivityForResult(intent,PICK_CLEO);
+    }
+    private void auditCleoFile(Uri uri){
+        runBusy("Analizando archivo CLEO",()->{
+            try{
+                String filename=name(uri);
+                String lower=filename.toLowerCase(Locale.ROOT);
+                if(!lower.endsWith(".csa")&&!lower.endsWith(".csi"))throw new IOException("Selecciona un archivo CSA o CSI.");
+                final byte[] bytes;
+                try(InputStream in=getContentResolver().openInputStream(uri)){bytes=CleoFileAudit.read(in);}
+                CleoFileAudit.Result result=CleoFileAudit.inspect(bytes);
+                String report=filename+"\n"+result.report+(lower.endsWith(".csi")?"\n\nCSI: solo análisis; activación manual aún no disponible.":"");
+                runOnUiThread(()->{
+                    if(isFinishing()||isDestroyed())return;
+                    AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("Compatibilidad CLEO").setMessage(report)
+                        .setNeutralButton("Copiar",(d,w)->copyToClipboard("Compatibilidad CLEO",report))
+                        .setNegativeButton("Cerrar",null);
+                    if(result.valid&&lower.endsWith(".csa"))dialog.setPositiveButton("Instalar CSA",(d,w)->confirmImportedCleo(bytes));
+                    dialog.show();
+                });
+            }catch(Exception e){runOnUiThread(()->showSaveOperationResult("CLEO no analizado",String.valueOf(e.getMessage())));}
+        });
+    }
+    private void confirmImportedCleo(byte[] bytes){
+        if(!getSharedPreferences("cleo_import",MODE_PRIVATE).getString("token","").isEmpty()){toast("Retira el CSA importado antes de instalar otro.");return;}
+        new AlertDialog.Builder(this).setTitle("Instalar CSA compatible")
+            .setMessage("Cierra GTA SA y verifica que el plugin CLEO 0.9.3 esté instalado. El archivo se ejecutará al iniciar cada sesión de juego, en el intérprete limitado. No guardes la partida durante pruebas. Puedes retirarlo por separado.")
+            .setNegativeButton("Cancelar",null).setPositiveButton("Instalar",(d,w)->installImportedCleo(bytes)).show();
+    }
+    private void installImportedCleo(byte[] bytes){
+        ProgressWindow window=beginProgress("Instalando CSA compatible");
+        if(window==null)return;
+        getAccessController().execute((api,user)->{
+            android.os.ParcelFileDescriptor[] pipe=android.os.ParcelFileDescriptor.createPipe();
+            java.util.concurrent.atomic.AtomicReference<Exception> error=new java.util.concurrent.atomic.AtomicReference<>();
+            Thread sender=new Thread(()->{
+                try(DataOutputStream out=new DataOutputStream(new android.os.ParcelFileDescriptor.AutoCloseOutputStream(pipe[1]))){
+                    out.writeInt(1);out.writeLong(bytes.length);out.writeUTF(CleoFileAudit.TARGET);out.writeLong(bytes.length);out.write(bytes);
+                }catch(Exception e){error.set(e);}
+            },"samm-cleo-import");sender.start();
+            String result;
+            try{result=api.installGraphics(user,pipe[0],new IOperationProgress.Stub(){
+                @Override public void update(String phase,long done,long total){window.update(phase,done,total);}
+            });}finally{try{pipe[0].close();}catch(IOException ignored){}sender.join();}
+            if(error.get()!=null&&!result.contains("\"error\""))throw error.get();
+            return result;
+        },result->{
+            endProgress(window);
+            try{
+                JSONObject record=new JSONObject(result);
+                if(record.has("error"))throw new IOException(record.getString("error"));
+                getSharedPreferences("cleo_import",MODE_PRIVATE).edit().putString("token",record.getString("token")).apply();
+                showSaveOperationResult("CSA instalado","Abre GTA SA, entra en una partida y consulta el informe CLEO. El archivo se iniciará una vez por sesión.");
+            }catch(Exception e){showSaveOperationResult("CSA no confirmado",result);}
+        });
+    }
+    private void removeImportedCleo(){
+        String token=getSharedPreferences("cleo_import",MODE_PRIVATE).getString("token","");
+        if(token.isEmpty()){toast("No hay registro local de CSA importado; no se borrará nada.");return;}
+        new AlertDialog.Builder(this).setTitle("Retirar CSA importado").setMessage("Cierra GTA SA. Se revierte solamente el registro del CSA importado.")
+            .setNegativeButton("Cancelar",null).setPositiveButton("Retirar",(d,w)->{
+                ProgressWindow window=beginProgress("Retirando CSA");
+                if(window==null)return;
+                getAccessController().execute((api,user)->api.rollbackGraphics(user,token,new IOperationProgress.Stub(){
+                    @Override public void update(String phase,long done,long total){window.update(phase,done,total);}
+                }),result->{
+                    endProgress(window);
+                    try{
+                        JSONObject record=new JSONObject(result);
+                        if(!record.has("error")&&record.getJSONArray("conflicts").length()==0)
+                            getSharedPreferences("cleo_import",MODE_PRIVATE).edit().remove("token").apply();
+                    }catch(Exception ignored){}
+                    showSaveOperationResult("Retirar CSA",result);
+                });
+            }).show();
+    }
     private void readCleoTest(){
         ProgressWindow window=beginProgress("Leyendo informe CLEO");
         if(window==null)return;
@@ -1191,6 +1272,10 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==PICK_CLEO){
+            if(result==RESULT_OK&&data!=null&&data.getData()!=null)auditCleoFile(data.getData());
+            return;
+        }
         if(request==PICK_LOADER){
             if(result==RESULT_OK&&data!=null&&data.getData()!=null){
                 pendingLoader=data.getData();
