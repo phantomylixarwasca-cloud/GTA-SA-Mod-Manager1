@@ -27,7 +27,8 @@ import org.json.*;
 
 public class MainActivity extends Activity {
     private static final String GAME = "com.rockstargames.gtasa";
-    private static final int PICK = 100, EXPORT_SAVE = 101, IMPORT_SAVE = 102;
+    private static final int PICK = 100, EXPORT_SAVE = 101, IMPORT_SAVE = 102, PICK_LOADER = 103, EXPORT_LOADER = 104;
+    private Uri pendingLoader;
     private static final int BG = 0xff101418, PANEL = 0xff20282e, ACCENT = 0xffa6e47a, MUTED = 0xffb1bfc7;
     private LinearLayout root, catalog;
     private TextView status,accessStatus;
@@ -152,6 +153,11 @@ public class MainActivity extends Activity {
         add(savePanel,button("Importar / restaurar desde archivo",()->openSaveImportPicker()));
         add(savePanel,text("Las copias locales se guardan en el almacenamiento privado de la app. Exporta una partida para conservarla fuera del dispositivo o de la aplicación.",12,MUTED));
         add(root,savePanel);
+        LinearLayout loaderPanel=panel();
+        add(loaderPanel,title("Preparar Mod Loader 2.11 · ARM64",20));
+        add(loaderPanel,text("Importa el ZIP original del cargador y exporta una copia firmada de GTA SA. No modifica ni desinstala el juego. Antes de cambiar de APK, exporta y verifica tus partidas.",14,MUTED));
+        add(loaderPanel,button("Preparar APK con Mod Loader",()->pickLoader()));
+        add(root,loaderPanel);
         importButton=button("＋  Importar mod ZIP / RAR",()->{
             Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);
             i.setType("*/*");
@@ -1065,8 +1071,48 @@ public class MainActivity extends Activity {
         }catch(Exception ignored){}
         return "Archivo comprimido";
     }
+    private void pickLoader(){
+        new AlertDialog.Builder(this).setTitle("Preparar copia local de GTA SA")
+            .setMessage("Usa únicamente el ZIP ARM64 original de Mod Loader. Las bibliotecas se ejecutarán dentro del juego si instalas la copia. La copia tendrá una firma diferente; no se desinstalará ni reemplazará nada automáticamente. Exporta tus partidas antes de instalarla.")
+            .setNegativeButton("Cancelar",null).setPositiveButton("Seleccionar ZIP",(d,w)->{
+                Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
+                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                startActivityForResult(intent,PICK_LOADER);
+            }).show();
+    }
+    private void prepareLoaderExport(Uri source,Uri destination){
+        runBusy("Preparando APK con Mod Loader",()->{
+            String message;boolean success=false;
+            try(InputStream input=getContentResolver().openInputStream(source);
+                OutputStream output=getContentResolver().openOutputStream(destination,"w")){
+                if(input==null||output==null)throw new IOException("No se pudo abrir el ZIP o su destino.");
+                message=LoaderApkBuilder.build(this,input,output);success=true;
+            }catch(Exception e){
+                message="No se pudo preparar la copia: "+e.getClass().getSimpleName()+": "+e.getMessage()+
+                    "\nEl GTA instalado no fue modificado. Si se creó un ZIP incompleto, elimínalo.";
+                android.util.Log.e("SAMM","Loader export failed",e);
+            }
+            final boolean ok=success;final String report=message;
+            runOnUiThread(()->showSaveOperationResult(ok?"Copia preparada y verificada":"Preparación no completada",report));
+        });
+    }
+
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==PICK_LOADER){
+            if(result==RESULT_OK&&data!=null&&data.getData()!=null){
+                pendingLoader=data.getData();
+                try{getContentResolver().takePersistableUriPermission(pendingLoader,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}
+                Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip").addCategory(Intent.CATEGORY_OPENABLE);
+                intent.putExtra(Intent.EXTRA_TITLE,"GTA-SA-2.11-ModLoader-local.zip");
+                startActivityForResult(intent,EXPORT_LOADER);
+            }return;
+        }
+        if(request==EXPORT_LOADER){
+            Uri source=pendingLoader;pendingLoader=null;
+            if(result==RESULT_OK&&data!=null&&data.getData()!=null&&source!=null)prepareLoaderExport(source,data.getData());
+            return;
+        }
         if(request==EXPORT_SAVE){
             File source=pendingSaveExport;pendingSaveExport=null;
             if(result==RESULT_OK&&data!=null&&data.getData()!=null&&source!=null)exportSave(data.getData(),source);
