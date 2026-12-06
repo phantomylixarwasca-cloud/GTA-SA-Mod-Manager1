@@ -21,7 +21,8 @@ Command original_command=nullptr;
 Var get_var=nullptr;
 void* manual_handle=nullptr;
 void* scheduled_handle=nullptr;
-unsigned scheduler_hits=0,frames=0;
+unsigned scheduler_hits=0,frames=0,observed_commands=0;
+bool scheduler_nop_seen=false;
 bool manual_pass=false,scheduler_reported=false,manual_nop_hook=false;
 Draw original_draw=nullptr;
 void** active=nullptr;
@@ -53,6 +54,7 @@ uint8_t* read_ip(void* s){
 }
 void write_ip(void* s,uint8_t* ip){memcpy(static_cast<uint8_t*>(s)+0x20,&ip,sizeof(ip));}
 bool hooked_command(void* s){
+    if(scheduled_handle) ++observed_commands;
     if(s==manual_handle&&read_ip(s)==script)manual_nop_hook=true;
     if(s==manual_handle&&read_ip(s)==script+2){
         // Only interpret our known, fixed-size synthetic buffer; never arbitrary script bytes.
@@ -71,10 +73,17 @@ bool hooked_command(void* s){
     }
     if(s==scheduled_handle&&(read_ip(s)==scheduled||read_ip(s)==scheduled+2)){
         ++scheduler_hits;
+        if(read_ip(s)==scheduled) scheduler_nop_seen=true;
         if(read_ip(s)==scheduled+2){
+            void* finished=scheduled_handle;
             scheduled_handle=nullptr;
             bool result=original_command(s);
-            log("PASS: native scheduler dispatched both synthetic opcodes through hook." );
+            if(scheduler_nop_seen && *idle==finished)
+                log("PASS: native scheduler dispatched NOP and TERMINATE through hook; idle head restored.");
+            else if(scheduler_nop_seen)
+                log("INCONCLUSIVE: both opcodes observed but idle head not restored.");
+            else
+                log("INCONCLUSIVE: scheduler termination observed without NOP interception.");
             scheduler_reported=true;
             return result;
         }
@@ -84,9 +93,17 @@ bool hooked_command(void* s){
 void draw(){
     if(original_draw)original_draw();
     if(attempted.load()){
-        if(scheduled_handle&&!scheduler_reported&&++frames>=180){
-            log(scheduler_hits?"INCONCLUSIVE: scheduler hook saw NOP but not termination.":"INCONCLUSIVE: native scheduler did not dispatch via ProcessOneCommand hook.");
-            scheduled_handle=nullptr;scheduler_reported=true;
+        if(scheduled_handle&&!scheduler_reported){
+            ++frames;
+            if(*idle==scheduled_handle){
+                log("OBSERVED: scheduled script returned to idle head; native completion is plausible even without full hook coverage.");
+                char buf[160];snprintf(buf,sizeof(buf),"Scheduler observation: HUD=%u, all command hooks=%u, synthetic hooks=%u.",frames,observed_commands,scheduler_hits);log(buf);
+                scheduled_handle=nullptr;scheduler_reported=true;
+            }else if(frames>=900){
+                char buf[160];snprintf(buf,sizeof(buf),"INCONCLUSIVE: scheduler observation expired; HUD=%u, all command hooks=%u, synthetic hooks=%u.",frames,observed_commands,scheduler_hits);log(buf);
+                // Do not dereference or force-terminate an unverified/recycled script handle.
+                scheduled_handle=nullptr;scheduler_reported=true;
+            }
         }
         return;
     }
@@ -112,12 +129,12 @@ void draw(){
     scheduled_handle=start_script(scheduled);
     if(!scheduled_handle){log("FAIL: scheduler test could not start.");return;}
     if(read_ip(scheduled_handle)!=scheduled){scheduled_handle=nullptr;log("INCONCLUSIVE: scheduler test IP mismatch.");return;}
-    log("Scheduler test queued with only NOP and TERMINATE; no external scripts executed.");
+    log(*active==scheduled_handle?"Scheduler test queued at active head; NOP and TERMINATE only.":"Scheduler test queued; not at active head; NOP and TERMINATE only.");
 }
 __attribute__((constructor)) void init(){
     const char* path=getenv("ML_PLUGIN_DIR");
     if(path&&*path){report_path()=std::string(path)+"/samm-cleo-test.log";if(FILE* f=fopen(report_path().c_str(),"w"))fclose(f);}
-    log("SAMM CLEO ARM64 synthetic test v0.2; no external scripts executed.");
+    log("SAMM CLEO ARM64 synthetic test v0.3; no external scripts executed.");
     void* game=dlopen("libGame.so",RTLD_NOW|RTLD_NOLOAD);
     void* loader=dlopen("libmodloader.so",RTLD_NOW|RTLD_NOLOAD);
     if(!game||!loader){log("BLOCKED: game or Mod Loader not loaded.");return;}
