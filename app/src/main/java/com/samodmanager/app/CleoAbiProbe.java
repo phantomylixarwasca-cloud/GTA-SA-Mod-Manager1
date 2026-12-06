@@ -11,7 +11,7 @@ final class CleoAbiProbe {
     static final long MAX_LIB=256L*1024*1024;
     static final String[] SYMBOLS={
         "_ZN11CTheScripts14StartNewScriptEPh","_ZN11CTheScripts14StartNewScriptEi",
-        "_ZN11CTheScripts4InitEv","_ZN11CTheScripts4LoadEv","_ZN11CTheScripts4SaveEv",
+        "_ZN11CTheScripts7ProcessEv", "_ZN11CTheScripts4InitEv","_ZN11CTheScripts4LoadEv","_ZN11CTheScripts4SaveEv",
         "_ZN11CTheScripts9SerializeER8FArchive","_ZN11CTheScripts11ScriptSpaceE",
         "_ZN11CTheScripts14pActiveScriptsE","_ZN11CTheScripts12pIdleScriptsE",
         "_ZN14CRunningScript17ProcessOneCommandEv","_ZN14CRunningScript7ProcessEv",

@@ -2,6 +2,7 @@
 // Tests CLEO Android 0DD5 (get_platform), then observes the native scheduler with a harmless script.
 #include <android/log.h>
 #include <dlfcn.h>
+#include <link.h>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -13,6 +14,7 @@ namespace {
 using Start = void*(*)(uint8_t*);
 using Command = bool(*)(void*);
 using Draw = void(*)();
+using Process = void(*)(void*);
 using Var = int32_t*(*)(void*,uint8_t);
 using Hook = void*(*)(const char*,const char*,void*,void**);
 Start start_script=nullptr;
@@ -25,6 +27,12 @@ unsigned scheduler_hits=0,frames=0,observed_commands=0;
 bool scheduler_nop_seen=false;
 bool manual_pass=false,scheduler_reported=false,manual_nop_hook=false;
 Draw original_draw=nullptr;
+Process original_process=nullptr;
+Draw original_scripts_process=nullptr;
+unsigned process_hits=0, scripts_process_hits=0, scheduled_process_hits=0;
+bool scheduled_platform_pass=false, scheduled_platform_attempted=false;
+void* process_stub=nullptr;
+void* scripts_process_stub=nullptr;
 void** active=nullptr;
 void** idle=nullptr;
 void* hook_stub=nullptr;
@@ -53,6 +61,75 @@ uint8_t* read_ip(void* s){
     uint8_t* ip=nullptr;memcpy(&ip,static_cast<uint8_t*>(s)+0x20,sizeof(ip));return ip;
 }
 void write_ip(void* s,uint8_t* ip){memcpy(static_cast<uint8_t*>(s)+0x20,&ip,sizeof(ip));}
+struct ExecLookup { uintptr_t base; uintptr_t addr; bool executable; };
+int find_exec(dl_phdr_info* info,size_t,void* opaque){
+    auto* q=static_cast<ExecLookup*>(opaque);
+    if(static_cast<uintptr_t>(info->dlpi_addr)!=q->base)return 0;
+    for(size_t i=0;i<info->dlpi_phnum;++i){
+        const auto& p=info->dlpi_phdr[i];
+        if(p.p_type!=PT_LOAD||!(p.p_flags&PF_X)||p.p_memsz<16)continue;
+        const uintptr_t start=q->base+p.p_vaddr;
+        if(q->addr>=start&&q->addr-start<=p.p_memsz-16)q->executable=true;
+    }
+    return 1;
+}
+// Optional entry points are looked up by exact exported name, never guessed offsets.
+bool inspect_process_symbol(void* game,const char* name){
+    void* ptr=dlsym(game,name);
+    Dl_info anchor{},info{};
+    if(!ptr||!dladdr(reinterpret_cast<void*>(start_script),&anchor)||!dladdr(ptr,&info)||
+       info.dli_fbase!=anchor.dli_fbase||info.dli_saddr!=ptr||
+       (reinterpret_cast<uintptr_t>(ptr)&3)){
+        log(name);log("OPTIONAL: symbol absent or ownership/alignment check failed.");return false;
+    }
+    ExecLookup q{reinterpret_cast<uintptr_t>(info.dli_fbase),reinterpret_cast<uintptr_t>(ptr),false};
+    dl_iterate_phdr(find_exec,&q);
+    if(!q.executable){log(name);log("OPTIONAL: symbol outside executable segment.");return false;}
+    char buf[256];char hex[33]={};
+    auto* bytes=static_cast<const uint8_t*>(ptr);
+    for(unsigned i=0;i<16;++i)snprintf(hex+2*i,3,"%02x",bytes[i]);
+    snprintf(buf,sizeof(buf),"ABI %s RVA=0x%llx bytes=%s",name,static_cast<unsigned long long>(q.addr-q.base),hex);log(buf);
+    return true;
+}
+// Decode only the already verified 0DD5 synthetic operand. The native scheduler
+// receives a NOP/TERMINATE-only buffer even when this optional hook is absent.
+bool scheduled_platform(void* s){
+    if(read_ip(s)!=scheduled)return false;
+    write_ip(s,script+4);
+    int32_t* local=get_var(s,0);
+    const uintptr_t delta=reinterpret_cast<uintptr_t>(local)-reinterpret_cast<uintptr_t>(s);
+    const bool valid=local&&delta>=0x28&&delta<=0xfc&&!(delta&3)&&read_ip(s)==script+7;
+    if(valid)*local=1;
+    const bool passed=valid&&*local==1;
+    write_ip(s,scheduled);
+    return passed;
+}
+void hooked_process(void* s){
+    if(scheduled_handle){
+        ++process_hits;
+        if(s==scheduled_handle&&read_ip(s)==scheduled){
+            ++scheduled_process_hits;
+            if(!scheduled_platform_attempted){
+                scheduled_platform_attempted=true;
+                scheduled_platform_pass=scheduled_platform(s);
+                log(scheduled_platform_pass?
+                    "PASS: scheduler Process hook dispatched synthetic CLEO 0DD5; native IP restored.":
+                    "FAIL: scheduler Process hook reached but synthetic 0DD5 validation failed; native IP restored.");
+            }
+        }
+    }
+    original_process(s);
+}
+void hooked_scripts_process(){
+    if(scheduled_handle)++scripts_process_hits;
+    original_scripts_process();
+}
+void log_process_counts(){
+    char buf[256];snprintf(buf,sizeof(buf),
+        "Scheduler route: global Process=%u, running Process=%u, synthetic Process=%u, auto CLEO=%s.",
+        scripts_process_hits,process_hits,scheduled_process_hits,
+        scheduled_platform_pass?"PASS":(scheduled_platform_attempted?"FAIL":"NOT REACHED"));log(buf);
+}
 bool hooked_command(void* s){
     if(scheduled_handle) ++observed_commands;
     if(s==manual_handle&&read_ip(s)==script)manual_nop_hook=true;
@@ -85,6 +162,7 @@ bool hooked_command(void* s){
             else
                 log("INCONCLUSIVE: scheduler termination observed without NOP interception.");
             scheduler_reported=true;
+            log_process_counts();
             return result;
         }
     }
@@ -98,9 +176,11 @@ void draw(){
             if(*idle==scheduled_handle){
                 log("OBSERVED: scheduled script returned to idle head; native completion is plausible even without full hook coverage.");
                 char buf[160];snprintf(buf,sizeof(buf),"Scheduler observation: HUD=%u, all command hooks=%u, synthetic hooks=%u.",frames,observed_commands,scheduler_hits);log(buf);
+                log_process_counts();
                 scheduled_handle=nullptr;scheduler_reported=true;
             }else if(frames>=900){
                 char buf[160];snprintf(buf,sizeof(buf),"INCONCLUSIVE: scheduler observation expired; HUD=%u, all command hooks=%u, synthetic hooks=%u.",frames,observed_commands,scheduler_hits);log(buf);
+                log_process_counts();
                 // Do not dereference or force-terminate an unverified/recycled script handle.
                 scheduled_handle=nullptr;scheduler_reported=true;
             }
@@ -134,7 +214,7 @@ void draw(){
 __attribute__((constructor)) void init(){
     const char* path=getenv("ML_PLUGIN_DIR");
     if(path&&*path){report_path()=std::string(path)+"/samm-cleo-test.log";if(FILE* f=fopen(report_path().c_str(),"w"))fclose(f);}
-    log("SAMM CLEO ARM64 synthetic test v0.3; no external scripts executed.");
+    log("SAMM CLEO ARM64 synthetic test v0.4; no external scripts executed.");
     void* game=dlopen("libGame.so",RTLD_NOW|RTLD_NOLOAD);
     void* loader=dlopen("libmodloader.so",RTLD_NOW|RTLD_NOLOAD);
     if(!game||!loader){log("BLOCKED: game or Mod Loader not loaded.");return;}
@@ -155,6 +235,16 @@ __attribute__((constructor)) void init(){
     void* cmd_hook=hook("libGame.so","_ZN14CRunningScript17ProcessOneCommandEv",reinterpret_cast<void*>(&hooked_command),reinterpret_cast<void**>(&original_command));
     if(!cmd_hook||!original_command){log("BLOCKED: could not install opcode hook.");return;}
     log("Opcode hook installed (only synthetic script is intercepted).");
+    const char* running_name="_ZN14CRunningScript7ProcessEv";
+    if(inspect_process_symbol(game,running_name)){
+        process_stub=hook("libGame.so",running_name,reinterpret_cast<void*>(&hooked_process),reinterpret_cast<void**>(&original_process));
+        log(process_stub&&original_process?"RunningScript::Process hook installed.":"OPTIONAL: RunningScript::Process hook not installed.");
+    }
+    const char* global_name="_ZN11CTheScripts7ProcessEv";
+    if(inspect_process_symbol(game,global_name)){
+        scripts_process_stub=hook("libGame.so",global_name,reinterpret_cast<void*>(&hooked_scripts_process),reinterpret_cast<void**>(&original_scripts_process));
+        log(scripts_process_stub&&original_scripts_process?"CTheScripts::Process hook installed.":"OPTIONAL: CTheScripts::Process hook not installed.");
+    }
     hook_stub=hook("libGame.so","_ZN4CHud4DrawEv",reinterpret_cast<void*>(&draw),reinterpret_cast<void**>(&original_draw));
     if(!hook_stub||!original_draw){log("BLOCKED: could not install HUD test hook.");return;}
     log("HUD hook installed; open gameplay to run the synthetic test.");
