@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <atomic>
 #include <string>
+#include <chrono>
 
 namespace {
 using Start = void*(*)(uint8_t*);
@@ -24,7 +25,10 @@ Var get_var=nullptr;
 void* manual_handle=nullptr;
 void* scheduled_handle=nullptr;
 unsigned scheduler_hits=0,frames=0,observed_commands=0;
-bool scheduler_nop_seen=false;
+bool wait1_seen=false,wait2_seen=false,locals_preserved=false,completion_seen=false;
+unsigned waiting_entries=0;
+using Clock=std::chrono::steady_clock;
+Clock::time_point wait_start{};
 bool manual_pass=false,scheduler_reported=false,manual_nop_hook=false;
 Draw original_draw=nullptr;
 Process original_process=nullptr;
@@ -40,7 +44,10 @@ std::atomic<bool> attempted{false};
 std::string& report_path(){static std::string value;return value;}
 // 0000 NOP; 0DD5 get_platform 0@ (type 03, uint16 index 0); 004E terminate.
 alignas(16) uint8_t script[]={0x00,0x00,0xd5,0x0d,0x03,0x00,0x00,0x4e,0x00};
-alignas(16) uint8_t scheduled[]={0x00,0x00,0x4e,0x00};
+// Native bytecode only: WAIT 500, WAIT 500, TERMINATE.
+// Integer operand type 01, little-endian 32-bit value 500.
+alignas(16) uint8_t scheduled[]={0x01,0x00,0x01,0xf4,0x01,0x00,0x00,0x01,0x00,0x01,0xf4,0x01,0x00,0x00,0x4e,0x00};
+alignas(16) uint8_t second_operand[]={0x03,0x01,0x00};
 alignas(16) uint8_t terminate[]={0x4e,0x00};
 
 void log(const char* message){
@@ -91,34 +98,64 @@ bool inspect_process_symbol(void* game,const char* name){
     snprintf(buf,sizeof(buf),"ABI %s RVA=0x%llx bytes=%s",name,static_cast<unsigned long long>(q.addr-q.base),hex);log(buf);
     return true;
 }
-// Decode only the already verified 0DD5 synthetic operand. The native scheduler
-// receives a NOP/TERMINATE-only buffer even when this optional hook is absent.
-bool scheduled_platform(void* s){
-    if(read_ip(s)!=scheduled)return false;
-    write_ip(s,script+4);
+// Decode only two fixed synthetic operands. Restore the native IP before
+// returning to the game; custom opcodes never enter the native dispatcher.
+bool platform_local(void* s,uint8_t* operand,bool write){
+    uint8_t* saved=read_ip(s);
+    write_ip(s,operand);
     int32_t* local=get_var(s,0);
     const uintptr_t delta=reinterpret_cast<uintptr_t>(local)-reinterpret_cast<uintptr_t>(s);
-    const bool valid=local&&delta>=0x28&&delta<=0xfc&&!(delta&3)&&read_ip(s)==script+7;
-    if(valid)*local=1;
+    const bool valid=local&&delta>=0x28&&delta<=0xfc&&!(delta&3)&&read_ip(s)==operand+3;
+    if(valid&&write)*local=1;
     const bool passed=valid&&*local==1;
-    write_ip(s,scheduled);
+    write_ip(s,saved);
     return passed;
 }
 void hooked_process(void* s){
-    if(scheduled_handle){
-        ++process_hits;
-        if(s==scheduled_handle&&read_ip(s)==scheduled){
-            ++scheduled_process_hits;
-            if(!scheduled_platform_attempted){
-                scheduled_platform_attempted=true;
-                scheduled_platform_pass=scheduled_platform(s);
-                log(scheduled_platform_pass?
-                    "PASS: scheduler Process hook dispatched synthetic CLEO 0DD5; native IP restored.":
-                    "FAIL: scheduler Process hook reached but synthetic 0DD5 validation failed; native IP restored.");
-            }
-        }
+    if(!scheduled_handle){original_process(s);return;}
+    ++process_hits;
+    if(s!=scheduled_handle||*idle==s){original_process(s);return;}
+    uint8_t* before=read_ip(s);
+    if(before!=scheduled&&before!=scheduled+7&&before!=scheduled+14){
+        original_process(s);return;
     }
+    ++scheduled_process_hits;
+    if(before==scheduled&&!scheduled_platform_attempted){
+        scheduled_platform_attempted=true;
+        const bool first=platform_local(s,script+4,true);
+        const bool second=platform_local(s,second_operand,true);
+        scheduled_platform_pass=first&&second;
+        wait_start=Clock::now();
+        log(scheduled_platform_pass?
+            "PASS: scheduler dispatched two consecutive synthetic CLEO 0DD5 operations (0@ and 1@).":
+            "FAIL: one or more synthetic CLEO local operands failed validation.");
+    }
+    if(before==scheduled+7||before==scheduled+14)++waiting_entries;
     original_process(s);
+    // The engine may retire a thread on this call. Do not read its IP after
+    // a confirmed return to idle, and do not modify the scheduler lists.
+    if(*idle==s){
+        if(wait1_seen&&wait2_seen){
+            completion_seen=true;
+            const auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-wait_start).count();
+            char msg[160];snprintf(msg,sizeof(msg),"PASS: native WAIT sequence completed and thread returned to idle; wall_ms=%lld.",static_cast<long long>(ms));log(msg);
+        }else log("INCONCLUSIVE: thread returned to idle before both WAIT transitions were observed.");
+        return;
+    }
+    // Only read the known handle while it still has an expected test IP.
+    uint8_t* after=read_ip(s);
+    if(before==scheduled&&after==scheduled+7&&!wait1_seen){
+        wait1_seen=true;
+        log("PASS: native WAIT 1 advanced IP and yielded before the next instruction.");
+    }
+    if(before==scheduled+7&&after==scheduled+14&&wait1_seen&&!wait2_seen){
+        wait2_seen=true;
+        const bool first=platform_local(s,script+4,false);
+        const bool second=platform_local(s,second_operand,false);
+        locals_preserved=first&&second;
+        log("PASS: native scheduler resumed after WAIT 1 and yielded at WAIT 2.");
+        log(locals_preserved?"PASS: native locals 0@ and 1@ preserved across WAIT.":"FAIL: native local persistence check.");
+    }
 }
 void hooked_scripts_process(){
     if(scheduled_handle)++scripts_process_hits;
@@ -126,9 +163,10 @@ void hooked_scripts_process(){
 }
 void log_process_counts(){
     char buf[256];snprintf(buf,sizeof(buf),
-        "Scheduler route: global Process=%u, running Process=%u, synthetic Process=%u, auto CLEO=%s.",
+        "Scheduler route: global=%u, running=%u, synthetic=%u, auto CLEO=%s, WAIT1=%u, WAIT2=%u, locals=%u, completion=%u, waiting entries=%u.",
         scripts_process_hits,process_hits,scheduled_process_hits,
-        scheduled_platform_pass?"PASS":(scheduled_platform_attempted?"FAIL":"NOT REACHED"));log(buf);
+        scheduled_platform_pass?"PASS":(scheduled_platform_attempted?"FAIL":"NOT REACHED"),
+        unsigned(wait1_seen),unsigned(wait2_seen),unsigned(locals_preserved),unsigned(completion_seen),waiting_entries);log(buf);
 }
 bool hooked_command(void* s){
     if(scheduled_handle) ++observed_commands;
@@ -148,24 +186,7 @@ bool hooked_command(void* s){
         if(manual_pass)log("PASS: CLEO 0DD5 get_platform wrote Android=1 to native local 0@.");
         return false; // continue interpreting, no wait
     }
-    if(s==scheduled_handle&&(read_ip(s)==scheduled||read_ip(s)==scheduled+2)){
-        ++scheduler_hits;
-        if(read_ip(s)==scheduled) scheduler_nop_seen=true;
-        if(read_ip(s)==scheduled+2){
-            void* finished=scheduled_handle;
-            scheduled_handle=nullptr;
-            bool result=original_command(s);
-            if(scheduler_nop_seen && *idle==finished)
-                log("PASS: native scheduler dispatched NOP and TERMINATE through hook; idle head restored.");
-            else if(scheduler_nop_seen)
-                log("INCONCLUSIVE: both opcodes observed but idle head not restored.");
-            else
-                log("INCONCLUSIVE: scheduler termination observed without NOP interception.");
-            scheduler_reported=true;
-            log_process_counts();
-            return result;
-        }
-    }
+    if(s==scheduled_handle)++scheduler_hits;
     return original_command(s);
 }
 void draw(){
@@ -174,7 +195,7 @@ void draw(){
         if(scheduled_handle&&!scheduler_reported){
             ++frames;
             if(*idle==scheduled_handle){
-                log("OBSERVED: scheduled script returned to idle head; native completion is plausible even without full hook coverage.");
+                log(scheduled_platform_pass&&wait1_seen&&wait2_seen&&locals_preserved&&completion_seen?"PASS: full synthetic scheduler / WAIT / local persistence sequence.":"OBSERVED: script returned to idle; full sequence not confirmed.");
                 char buf[160];snprintf(buf,sizeof(buf),"Scheduler observation: HUD=%u, all command hooks=%u, synthetic hooks=%u.",frames,observed_commands,scheduler_hits);log(buf);
                 log_process_counts();
                 scheduled_handle=nullptr;scheduler_reported=true;
@@ -206,15 +227,16 @@ void draw(){
     original_command(s);
     if(*idle!=s){log("INCONCLUSIVE: termination did not restore idle head.");return;}
     log("PASS: native termination after CLEO opcode.");
+    if(!process_stub||!original_process){log("BLOCKED: scheduler Process hook unavailable; WAIT test not queued.");return;}
     scheduled_handle=start_script(scheduled);
     if(!scheduled_handle){log("FAIL: scheduler test could not start.");return;}
     if(read_ip(scheduled_handle)!=scheduled){scheduled_handle=nullptr;log("INCONCLUSIVE: scheduler test IP mismatch.");return;}
-    log(*active==scheduled_handle?"Scheduler test queued at active head; NOP and TERMINATE only.":"Scheduler test queued; not at active head; NOP and TERMINATE only.");
+    log(*active==scheduled_handle?"Scheduler test queued at active head; WAIT 500, WAIT 500, TERMINATE.":"Scheduler test queued; not at active head; WAIT 500, WAIT 500, TERMINATE.");
 }
 __attribute__((constructor)) void init(){
     const char* path=getenv("ML_PLUGIN_DIR");
     if(path&&*path){report_path()=std::string(path)+"/samm-cleo-test.log";if(FILE* f=fopen(report_path().c_str(),"w"))fclose(f);}
-    log("SAMM CLEO ARM64 synthetic test v0.4; no external scripts executed.");
+    log("SAMM CLEO ARM64 synthetic test v0.5; no external scripts executed.");
     void* game=dlopen("libGame.so",RTLD_NOW|RTLD_NOLOAD);
     void* loader=dlopen("libmodloader.so",RTLD_NOW|RTLD_NOLOAD);
     if(!game||!loader){log("BLOCKED: game or Mod Loader not loaded.");return;}
@@ -236,12 +258,14 @@ __attribute__((constructor)) void init(){
     if(!cmd_hook||!original_command){log("BLOCKED: could not install opcode hook.");return;}
     log("Opcode hook installed (only synthetic script is intercepted).");
     const char* running_name="_ZN14CRunningScript7ProcessEv";
-    if(inspect_process_symbol(game,running_name)){
+    const uint8_t rp[]={0xfd,0x7b,0xba,0xa9,0xfc,0x6f,0x01,0xa9,0xfa,0x67,0x02,0xa9,0xf8,0x5f,0x03,0xa9};
+    if(checked<Process>(game,running_name,0x41285c,rp,sizeof(rp))&&inspect_process_symbol(game,running_name)){
         process_stub=hook("libGame.so",running_name,reinterpret_cast<void*>(&hooked_process),reinterpret_cast<void**>(&original_process));
         log(process_stub&&original_process?"RunningScript::Process hook installed.":"OPTIONAL: RunningScript::Process hook not installed.");
     }
     const char* global_name="_ZN11CTheScripts7ProcessEv";
-    if(inspect_process_symbol(game,global_name)){
+    const uint8_t gp[]={0xff,0x43,0x02,0xd1,0xea,0x13,0x00,0xfd,0xe9,0x23,0x03,0x6d,0xfd,0x7b,0x04,0xa9};
+    if(checked<Draw>(game,global_name,0x41233c,gp,sizeof(gp))&&inspect_process_symbol(game,global_name)){
         scripts_process_stub=hook("libGame.so",global_name,reinterpret_cast<void*>(&hooked_scripts_process),reinterpret_cast<void**>(&original_scripts_process));
         log(scripts_process_stub&&original_scripts_process?"CTheScripts::Process hook installed.":"OPTIONAL: CTheScripts::Process hook not installed.");
     }
