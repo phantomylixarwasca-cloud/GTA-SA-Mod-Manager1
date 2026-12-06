@@ -78,10 +78,15 @@ final class TexdbTxdImporter {
 
     static List<Output> patchFromObb(File obbRoot, String cacheName,
             List<Source> sources, File stageRoot, java.util.Set<String> requiredNames) throws IOException {
+        return patchFromAssets(GameAssetSource.fromObb(obbRoot),cacheName,sources,stageRoot,requiredNames);
+    }
+
+    static List<Output> patchFromAssets(GameAssetSource assets,String cacheName,
+            List<Source> sources,File stageRoot,java.util.Set<String> requiredNames)throws IOException {
         if (sources == null) sources = Collections.emptyList();
         if (requiredNames == null) requiredNames = Collections.emptySet();
-        if (obbRoot == null || !obbRoot.isDirectory())
-            throw new IOException("No se encontró la carpeta OBB para leer la caché TEXDB.");
+        if (assets == null)
+            throw new IOException("No hay origen de recursos TEXDB del juego.");
         if (!isSafeCacheName(cacheName)) throw new IOException("Nombre de caché TEXDB no autorizado: " + cacheName);
         if (sources.isEmpty() && requiredNames.isEmpty())
             throw new IOException("No hay TXD/PNG ni referencias DFF para validar en TEXDB.");
@@ -92,9 +97,10 @@ final class TexdbTxdImporter {
         if (!outputDir.mkdirs() && !outputDir.isDirectory()) throw new IOException("No se pudo crear la salida temporal TEXDB.");
 
         File manifestFile = new File(baseDir, cacheName + ".txt");
-        if (!manifestFile.isFile()) extractCacheFromObb(obbRoot, cacheName, baseDir);
+        if (!manifestFile.isFile()) extractCacheFromAssets(assets, cacheName, baseDir);
         if (!manifestFile.isFile()) throw new IOException("El OBB no contiene " + cacheName + ".txt dentro de texdb.");
 
+        String outputPrefix = assets.cachePrefix(cacheName);
         List<String> originalLines = Files.readAllLines(manifestFile.toPath(), StandardCharsets.UTF_8);
         List<ManifestEntry> manifest = parseManifest(originalLines);
         if (manifest.isEmpty() || manifest.size() > MAX_TEXTURES)
@@ -184,7 +190,7 @@ final class TexdbTxdImporter {
             File outputManifest = new File(outputDir, cacheName + ".txt");
             writeManifest(outputManifest, originalLines, manifest);
             List<Output> outputs = new ArrayList<>();
-            outputs.add(new Output("texdb/" + outputManifest.getName(), outputManifest));
+            outputs.add(new Output(outputPrefix + outputManifest.getName(), outputManifest));
 
             for (VariantState variant : variants) {
                 variant.dat.getFD().sync();
@@ -192,12 +198,12 @@ final class TexdbTxdImporter {
                 File outputToc = new File(outputDir, cacheName + "." + variant.variant + ".toc");
                 writeToc(outputToc, variant.datFile.length(), variant.offsets);
                 validateVariant(variant.datFile, outputToc, manifest);
-                outputs.add(new Output("texdb/" + variant.datFile.getName(), variant.datFile));
-                outputs.add(new Output("texdb/" + outputToc.getName(), outputToc));
+                outputs.add(new Output(outputPrefix + variant.datFile.getName(), variant.datFile));
+                outputs.add(new Output(outputPrefix + outputToc.getName(), outputToc));
                 if (variant.tmbRecords != null) {
                     File outputTmb = new File(outputDir, cacheName + "." + variant.variant + ".tmb");
                     writeTmb(outputTmb, variant.tmbRecords);
-                    outputs.add(new Output("texdb/" + outputTmb.getName(), outputTmb));
+                    outputs.add(new Output(outputPrefix + outputTmb.getName(), outputTmb));
                 }
             }
             return outputs;
@@ -218,8 +224,13 @@ final class TexdbTxdImporter {
      */
     static java.util.Set<String> readBaseTextureNames(File obbRoot, String cacheName,
             File stageRoot) throws IOException {
-        if (obbRoot == null || !obbRoot.isDirectory())
-            throw new IOException("No se encontró la carpeta OBB para leer la caché TEXDB.");
+        return readBaseTextureNamesFromAssets(GameAssetSource.fromObb(obbRoot),cacheName,stageRoot);
+    }
+
+    static java.util.Set<String> readBaseTextureNamesFromAssets(GameAssetSource assets,String cacheName,
+            File stageRoot)throws IOException {
+        if (assets == null)
+            throw new IOException("No hay origen de recursos TEXDB del juego.");
         if (!isSafeCacheName(cacheName))
             throw new IOException("Nombre de caché TEXDB no autorizado: " + cacheName);
         if (stageRoot == null)
@@ -228,7 +239,7 @@ final class TexdbTxdImporter {
         if (!baseDir.mkdirs() && !baseDir.isDirectory())
             throw new IOException("No se pudo crear la carpeta temporal TEXDB.");
         File manifestFile = new File(baseDir, cacheName + ".txt");
-        if (!manifestFile.isFile()) extractCacheFromObb(obbRoot, cacheName, baseDir);
+        if (!manifestFile.isFile()) extractCacheFromAssets(assets, cacheName, baseDir);
         if (!manifestFile.isFile())
             throw new IOException("El OBB no contiene " + cacheName + ".txt dentro de texdb.");
         List<ManifestEntry> manifest = parseManifest(
@@ -242,54 +253,18 @@ final class TexdbTxdImporter {
         return java.util.Collections.unmodifiableSet(names);
     }
 
-    private static void extractCacheFromObb(File obbRoot, String cacheName, File destination) throws IOException {
-        File[] obbs = obbRoot.listFiles((dir, name) -> name.toLowerCase(Locale.ROOT).endsWith(".obb"));
-        if (obbs == null || obbs.length == 0) throw new IOException("No hay archivos OBB legibles.");
-        Arrays.sort(obbs, Comparator.comparing(File::getName));
-        ZipFile selected = null;
-        Map<String, ZipEntry> selectedEntries = null;
-        String txtName = cacheName + ".txt";
-        for (File obb : obbs) {
-            if (!obb.isFile() || !obb.canRead()) continue;
-            try (ZipFile zip = new ZipFile(obb)) {
-                Map<String, ZipEntry> matches = new LinkedHashMap<>();
-                Enumeration<? extends ZipEntry> entries = zip.entries();
-                while (entries.hasMoreElements()) {
-                    ZipEntry entry = entries.nextElement();
-                    if (entry.isDirectory()) continue;
-                    String path = entry.getName().replace('\\', '/');
-                    String lower = path.toLowerCase(Locale.ROOT);
-                    String leaf = path.substring(path.lastIndexOf('/') + 1);
-                    String lowerLeaf = leaf.toLowerCase(Locale.ROOT);
-                    boolean inTexdb = lower.contains("/texdb/") || lower.startsWith("texdb/");
-                    if (!inTexdb) continue;
-                    if (lowerLeaf.equals(txtName.toLowerCase(Locale.ROOT)) || isCacheSidecar(lowerLeaf, cacheName)) {
-                        if (matches.put(lowerLeaf, entry) != null)
-                            throw new IOException("El OBB contiene rutas duplicadas para " + leaf + ".");
-                    }
-                }
-                if (matches.containsKey(txtName.toLowerCase(Locale.ROOT))) {
-                    if (selectedEntries != null) throw new IOException("Más de un OBB contiene la caché " + cacheName + "; no se elegirá una base ambigua.");
-                    selectedEntries = new LinkedHashMap<>(matches);
-                    selected = new ZipFile(obb);
-                }
-            } catch (java.util.zip.ZipException ignored) {
-                // Ignore non-ZIP OBB files.
+    private static void extractCacheFromAssets(GameAssetSource assets,String cacheName,File destination)throws IOException {
+        for(Map.Entry<String,GameAssetSource.Asset> item:assets.cache(cacheName).entrySet()){
+            GameAssetSource.Asset entry=item.getValue();
+            if(entry.size>MAX_CACHE_FILE_BYTES)throw new IOException("Archivo TEXDB supera el límite: "+item.getKey());
+            ensureAvailableSpace(destination,entry.size,cacheName);
+            File output=new File(destination,item.getKey());
+            try(InputStream in=entry.open();
+                java.io.OutputStream out=new BufferedOutputStream(new FileOutputStream(output))){
+                copyBounded(in,out,MAX_CACHE_FILE_BYTES);
             }
         }
-        if (selected == null || selectedEntries == null) throw new IOException("No se encontró " + txtName + " dentro de los OBB.");
-        try (ZipFile zip = selected) {
-            for (Map.Entry<String, ZipEntry> item : selectedEntries.entrySet()) {
-                ZipEntry entry = zip.getEntry(item.getValue().getName());
-                if (entry == null) throw new IOException("Desapareció un archivo TEXDB del OBB: " + item.getValue().getName());
-                File output = new File(destination, item.getKey());
-                try (InputStream in = new BufferedInputStream(zip.getInputStream(entry));
-                     java.io.OutputStream out = new BufferedOutputStream(new FileOutputStream(output))) {
-                    copyBounded(in, out, MAX_CACHE_FILE_BYTES);
-                }
-            }
-        }
-        if (!new File(destination, txtName).isFile()) throw new IOException("No se pudo extraer " + txtName + ".");
+        if(!new File(destination,cacheName+".txt").isFile())throw new IOException("No se pudo extraer el manifiesto "+cacheName);
     }
 
     static void ensureAvailableSpace(File directory, long requiredBytes, String cacheName) throws IOException {

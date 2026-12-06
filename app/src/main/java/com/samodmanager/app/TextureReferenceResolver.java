@@ -113,9 +113,9 @@ final class TextureReferenceResolver {
     private TextureReferenceResolver() {}
 
     static Result resolve(List<ModPackInstaller.StagedItem> staged,
-            File obbRoot, File stageRoot) throws IOException {
+            GameAssetSource assets, File stageRoot) throws IOException {
         Map<String, Set<String>> baseNames = new LinkedHashMap<>();
-        if (staged != null && obbRoot != null && stageRoot != null) {
+        if (staged != null && assets != null && stageRoot != null) {
             Set<String> caches = new LinkedHashSet<>();
             for (ModPackInstaller.StagedItem item : staged) {
                 if (item == null || item.item == null || item.item.targetPath == null) continue;
@@ -125,7 +125,7 @@ final class TextureReferenceResolver {
                 if (!cache.isEmpty()) caches.add(cache);
             }
             for (String cache : caches)
-                baseNames.put(cache, TexdbTxdImporter.readBaseTextureNames(obbRoot, cache, stageRoot));
+                baseNames.put(cache, TexdbTxdImporter.readBaseTextureNamesFromAssets(assets, cache, stageRoot));
         }
         return resolve(staged, baseNames);
     }

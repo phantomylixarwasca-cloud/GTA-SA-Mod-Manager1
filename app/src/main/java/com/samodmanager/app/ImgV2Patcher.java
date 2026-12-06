@@ -30,28 +30,16 @@ final class ImgV2Patcher {
     private ImgV2Patcher(){}
 
     static File patchFromObb(File obbRoot,String container,List<Replacement> replacements,File output)throws IOException{
-        if(obbRoot==null||!obbRoot.isDirectory())throw new IOException("No se encontró la carpeta OBB de GTA SA.");
+        return patchFromAssets(GameAssetSource.fromObb(obbRoot),container,replacements,output);
+    }
+
+    static File patchFromAssets(GameAssetSource assets,String container,List<Replacement> replacements,File output)throws IOException{
+        if(assets==null)throw new IOException("No hay origen de recursos del juego.");
         if(!isAllowedContainer(container))throw new IOException("Contenedor IMG no autorizado: "+container);
-        File[] obbs=obbRoot.listFiles((dir,name)->name.toLowerCase(Locale.ROOT).endsWith(".obb"));
-        if(obbs==null||obbs.length==0)throw new IOException("No hay archivos OBB legibles en "+obbRoot);
-        Arrays.sort(obbs,Comparator.comparing(File::getName));
-        File selectedObb=null;String selectedEntryName=null;long selectedEntrySize=-1;
-        for(File obb:obbs){
-            if(!obb.isFile()||!obb.canRead())continue;
-            try(ZipFile zip=new ZipFile(obb)){
-                ZipEntry entry=findContainerEntry(zip,container);
-                if(entry!=null){
-                    if(selectedObb!=null)throw new IOException("Más de un OBB contiene "+container+"; no se elegirá una base ambigua.");
-                    selectedObb=obb;selectedEntryName=entry.getName();selectedEntrySize=entry.getSize();
-                }
-            }catch(ZipException e){
-                // Ignore unrelated files that are not readable ZIP-based OBBs.
-            }
-        }
-        if(selectedObb==null)throw new IOException("No se encontró "+container+" dentro de los OBB del juego.");
+        GameAssetSource.Asset selected=assets.require(container);
         if(output.getParentFile()==null||!output.getParentFile().isDirectory())
             throw new IOException("La carpeta temporal para reconstruir IMG no existe.");
-        long sourceSize=selectedEntrySize;
+        long sourceSize=selected.size;
         if(sourceSize>0){
             long addedBytes=0;
             for(Replacement replacement:replacements){
@@ -69,13 +57,9 @@ final class ImgV2Patcher {
         }
         File base=File.createTempFile("samm-base-img-",".img",output.getParentFile());
         try{
-            try(ZipFile zip=new ZipFile(selectedObb)){
-                ZipEntry entry=zip.getEntry(selectedEntryName);
-                if(entry==null)throw new IOException("El contenedor IMG desapareció del OBB seleccionado.");
-                try(InputStream in=zip.getInputStream(entry);
-                    OutputStream out=new BufferedOutputStream(new FileOutputStream(base))){
-                    copyBounded(in,out,MAX_IMG_BYTES);
-                }
+            try(InputStream in=selected.open();
+                OutputStream out=new BufferedOutputStream(new FileOutputStream(base))){
+                copyBounded(in,out,MAX_IMG_BYTES);
             }
             patchFile(base,replacements,output);
             return output;

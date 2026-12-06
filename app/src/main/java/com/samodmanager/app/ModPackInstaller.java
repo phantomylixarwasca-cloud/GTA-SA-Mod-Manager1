@@ -68,17 +68,17 @@ final class ModPackInstaller {
     }
 
     static Prepared prepareZip(StreamSource source,File cacheRoot,Set<String> selectedModules,
-            Set<String> obbInventory,File obbRoot)throws Exception{
+            Set<String> obbInventory,GameAssetSource assets)throws Exception{
         File stage=createStageDirectory(cacheRoot);
         boolean success=false;
         try{
             List<ModPackInstallPlan.ArchiveEntry> entries=scanZip(source);
             ModPackInstallPlan.Result plan=ModPackInstallPlan.build(entries,selectedModules,obbInventory);
             List<StagedItem> staged=extractZip(source,plan,stage);
-            TextureReferenceResolver.Result textureResolution=TextureReferenceResolver.resolve(staged,obbRoot,stage);
+            TextureReferenceResolver.Result textureResolution=TextureReferenceResolver.resolve(staged,assets,stage);
             staged=omitDffsWithUnresolvedTextures(staged,textureResolution);
-            staged=patchImgResources(staged,stage,obbRoot);
-            staged=patchTexdbResources(staged,stage,obbRoot,textureResolution);
+            staged=patchImgResources(staged,stage,assets);
+            staged=patchTexdbResources(staged,stage,assets,textureResolution);
             validateStaged(staged);
             success=true;
             return new Prepared(plan,stage,staged,textureResolution.summary());
@@ -92,7 +92,7 @@ final class ModPackInstaller {
     }
 
     static Prepared prepareRar(File rarFile,File cacheRoot,Set<String> selectedModules,
-            Set<String> obbInventory,File obbRoot)throws Exception{
+            Set<String> obbInventory,GameAssetSource assets)throws Exception{
         if(rarFile==null||!rarFile.isFile())throw new IOException("Archivo RAR temporal no disponible.");
         File stage=createStageDirectory(cacheRoot);
         boolean success=false;
@@ -146,10 +146,10 @@ final class ModPackInstaller {
                 if(actualTotal>MAX_TOTAL_BYTES)throw new IOException("El RAR supera 512 MiB extraídos.");
                 staged.add(new StagedItem(item,destination));
             }
-            TextureReferenceResolver.Result textureResolution=TextureReferenceResolver.resolve(staged,obbRoot,stage);
+            TextureReferenceResolver.Result textureResolution=TextureReferenceResolver.resolve(staged,assets,stage);
             staged=omitDffsWithUnresolvedTextures(staged,textureResolution);
-            staged=patchImgResources(staged,stage,obbRoot);
-            staged=patchTexdbResources(staged,stage,obbRoot,textureResolution);
+            staged=patchImgResources(staged,stage,assets);
+            staged=patchTexdbResources(staged,stage,assets,textureResolution);
             validateStaged(staged);
             success=true;
             return new Prepared(plan,stage,staged,textureResolution.summary());
@@ -174,12 +174,12 @@ final class ModPackInstaller {
         return retained;
     }
 
-    private static List<StagedItem> patchImgResources(List<StagedItem> staged,File stage,File obbRoot)throws IOException{
+    private static List<StagedItem> patchImgResources(List<StagedItem> staged,File stage,GameAssetSource assets)throws IOException{
         Map<String,List<ImgV2Patcher.Replacement>> grouped=new LinkedHashMap<>();
         List<StagedItem> result=new ArrayList<>();
         for(StagedItem item:staged){
             if(!"IMG_RESOURCE".equals(item.item.kind)){result.add(item);continue;}
-            if(obbRoot==null)throw new IOException("No se indicó la carpeta OBB para reconstruir los IMG.");
+            if(assets==null)throw new IOException("No se indicó el origen de recursos del juego para reconstruir los IMG.");
             String container=item.item.targetPath.substring(ModPackInstallPlan.IMG_RESOURCE_PREFIX.length());
             grouped.computeIfAbsent(container,k->new ArrayList<>()).add(
                 new ImgV2Patcher.Replacement(ModClassifier.leaf(item.item.archivePath),item.stagedFile));
@@ -187,7 +187,7 @@ final class ModPackInstaller {
         int index=0;
         for(Map.Entry<String,List<ImgV2Patcher.Replacement>> group:grouped.entrySet()){
             File patched=new File(stage,String.format(Locale.ROOT,"patched-img-%02d.img",index++));
-            ImgV2Patcher.patchFromObb(obbRoot,group.getKey(),group.getValue(),patched);
+            ImgV2Patcher.patchFromAssets(assets,group.getKey(),group.getValue(),patched);
             ModPackInstallPlan.InstallItem output=new ModPackInstallPlan.InstallItem(
                 "IMG reconstruido: "+group.getKey(),group.getKey(),"main","IMG_REPLACEMENT",patched.length());
             result.add(new StagedItem(output,patched));
@@ -195,13 +195,13 @@ final class ModPackInstaller {
         return result;
     }
 
-    private static List<StagedItem> patchTexdbResources(List<StagedItem> staged,File stage,File obbRoot,
+    private static List<StagedItem> patchTexdbResources(List<StagedItem> staged,File stage,GameAssetSource assets,
             TextureReferenceResolver.Result textureResolution)throws IOException{
         Map<String,List<TexdbTxdImporter.Source>> grouped=new LinkedHashMap<>();
         List<StagedItem> result=new ArrayList<>();
         for(StagedItem item:staged){
             if(!"TEXDB_IMPORT".equals(item.item.kind)){result.add(item);continue;}
-            if(obbRoot==null)throw new IOException("No se indicó la carpeta OBB para importar texturas a TEXDB.");
+            if(assets==null)throw new IOException("No se indicó el origen de recursos del juego para importar texturas a TEXDB.");
             String cacheName=item.item.targetPath.substring(ModPackInstallPlan.TEXDB_IMPORT_PREFIX.length());
             grouped.computeIfAbsent(cacheName,k->new ArrayList<>()).add(
                 new TexdbTxdImporter.Source(item.item.archivePath,item.stagedFile,
@@ -212,8 +212,8 @@ final class ModPackInstaller {
         for(Map.Entry<String,List<TexdbTxdImporter.Source>> group:grouped.entrySet()){
             Set<String> required=textureResolution==null?Collections.emptySet():
                 textureResolution.requiredNamesFor(group.getKey());
-            List<TexdbTxdImporter.Output> outputs=TexdbTxdImporter.patchFromObb(
-                obbRoot,group.getKey(),group.getValue(),stage,required);
+            List<TexdbTxdImporter.Output> outputs=TexdbTxdImporter.patchFromAssets(
+                assets,group.getKey(),group.getValue(),stage,required);
             for(TexdbTxdImporter.Output output:outputs){
                 if(output==null||output.file==null||!output.file.isFile()||
                     output.targetPath==null||!output.targetPath.startsWith("texdb/"))

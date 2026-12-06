@@ -113,9 +113,9 @@ public class MainActivity extends Activity {
             .setMessage("Cierra GTA SA antes de continuar. La aplicación intentará crear, leer y borrar archivos temporales únicos dentro de Android_unprotected/data. No reemplazará archivos del juego.")
             .setNegativeButton("Cancelar",null)
             .setPositiveButton("Probar",(d,w)->runDirectDiagnostic(true)).show()));
-        add(p,button("Analizar OBB e IMG directamente (solo lectura)",()->runDirectObbScan()));
+        add(p,button("Analizar recursos del juego · OBB/APK (solo lectura)",()->runDirectObbScan()));
         add(p,button("Detectar ModLoader y rutas (solo lectura)",()->runModLoaderProbe()));
-        add(p,text("Modo principal: acceso normal de Android a Android_unprotected. No se inicia ni solicita Shizuku. El análisis OBB se ejecuta dentro de esta aplicación.",13,MUTED));
+        add(p,text("Lee OBB antiguos o recursos de APK instalados. Android/data puede requerir acceso adicional; detectar una ruta no confirma que el juego cargue mods.",13,MUTED));
 
         LinearLayout fallback=panel();
         add(fallback,title("Respaldo opcional",17));
@@ -157,7 +157,9 @@ public class MainActivity extends Activity {
     }
     private void runDirectObbScan(){
         new Thread(()->{
-            String report=StorageProbe.scanObb(android.os.Process.myUid()/100000);
+            String result;
+            try{result=gameAssets().report();}catch(Exception e){result="No se pudo identificar la base del juego.\n"+e.getMessage()+"\n"+packageAssetReport();}
+            final String report=result;
             runOnUiThread(()->{
                 if(!isDestroyed()&&!isFinishing()){
                     showAccessReport(report);
@@ -169,14 +171,16 @@ public class MainActivity extends Activity {
     private void runModLoaderProbe(){
         new Thread(()->{
             int userId=android.os.Process.myUid()/100000;
-            java.nio.file.Path gameData=Paths.get("/storage/emulated/"+userId+"/Android_unprotected/data/"+GAME);
-            String report=ModLoaderProbe.inspect(gameData);
+            String report=ModLoaderProbe.inspect(Paths.get("/storage/emulated/"+userId+"/Android_unprotected/data/"+GAME))+
+                "\n"+ModLoaderProbe.inspect(Paths.get("/storage/emulated/"+userId+"/Android/data/"+GAME));
             runOnUiThread(()->{if(!isDestroyed()&&!isFinishing())showAccessReport(report);});
         },"direct-modloader-probe").start();
     }
     private Path gameDataRoot(){
         int userId=android.os.Process.myUid()/100000;
-        return Paths.get("/storage/emulated/"+userId+"/Android_unprotected/data/"+GAME);
+        Path custom=Paths.get("/storage/emulated/"+userId+"/Android_unprotected/data/"+GAME);
+        Path standard=Paths.get("/storage/emulated/"+userId+"/Android/data/"+GAME);
+        return java.nio.file.Files.isDirectory(custom)?custom:standard;
     }
     private File saveBackupDirectory(){return new File(getFilesDir(),"save_backups");}
     private void runSaveGameProbe(){
@@ -336,29 +340,18 @@ public class MainActivity extends Activity {
         return inventory;
     }
     private Set<String> ensureObbInventory()throws IOException{
-        File obbRoot=gameObbRoot();
-        if(obbRoot==null||!obbRoot.isDirectory())
-            throw new IOException("No se encontró un OBB legible de GTA SA en Android_unprotected/obb ni Android/obb.");
-        Set<String> inventory=loadObbInventory();
-        boolean completeInventory=StorageProbe.hasContainerEntries(inventory,"texdb/gta3.img")&&
-            StorageProbe.hasContainerEntries(inventory,"texdb/gta_int.img")&&
-            StorageProbe.hasContainerEntries(inventory,"texdb/player.img");
-        if(!completeInventory){
-            int userId=android.os.Process.myUid()/100000;
-            String report=StorageProbe.scanObb(userId);
-            inventory=StorageProbe.parseInventoryReport(report);
-            if(!StorageProbe.hasContainerEntries(inventory,"texdb/gta3.img")||
-                !StorageProbe.hasContainerEntries(inventory,"texdb/gta_int.img")||
-                !StorageProbe.hasContainerEntries(inventory,"texdb/player.img"))
-                throw new IOException("El escaneo OBB no encontró todos los contenedores base necesarios: gta3.img, gta_int.img y player.img.");
-            JSONArray saved=new JSONArray();
-            for(String value:inventory)saved.put(value);
-            boolean committed=getPreferences(0).edit()
-                .putString("obbInventory",saved.toString())
-                .putLong("obbInventoryAt",System.currentTimeMillis())
-                .commit();
-            if(!committed)throw new IOException("No se pudo guardar el inventario OBB en el almacenamiento privado de la aplicación.");
-        }
+        return ensureGameInventory(gameAssets());
+    }
+    private Set<String> ensureGameInventory(GameAssetSource assets)throws IOException{
+        // Read the actual source every time; old inventories must not survive game upgrades.
+        Set<String> inventory=assets.inventory();
+        if(!StorageProbe.hasContainerEntries(inventory,"texdb/gta3.img"))
+            throw new IOException("El origen no contiene un gta3.img VER2 legible.");
+        JSONArray saved=new JSONArray();
+        for(String value:inventory)saved.put(value);
+        if(!getPreferences(0).edit().putString("obbInventory",saved.toString())
+            .putLong("obbInventoryAt",System.currentTimeMillis()).commit())
+            throw new IOException("No se pudo guardar el inventario IMG.");
         return inventory;
     }
     private void refreshAccess(){
@@ -543,7 +536,7 @@ public class MainActivity extends Activity {
             add(c,text(m.optString("summary"),14,MUTED));
             add(c,text(m.optString("planStatus","Solo analizado · Sin instalar"),13,ACCENT));
             Button info=button("Ver plan de instalación",()->showPlanDialog(m)); add(c,info);
-            Button reanalyze=button("Actualizar análisis contra OBB",()->refreshModAnalysis(m)); add(c,reanalyze);
+            Button reanalyze=button("Actualizar análisis contra el juego",()->refreshModAnalysis(m)); add(c,reanalyze);
             Button install=button("Instalar módulos compatibles",()->prepareModPackInstall(m)); add(c,install);
             if(m.has("lastInstall")){
                 Button rollback=button("Revertir última instalación",()->confirmModPackRollback(m)); add(c,rollback);
@@ -557,7 +550,7 @@ public class MainActivity extends Activity {
     private void refreshModAnalysis(JSONObject mod){
         String sourceText=mod==null?"":mod.optString("sourceUri","");
         if(sourceText.isEmpty()){toast("Vuelve a importar el archivo: no hay una ruta de origen guardada.");return;}
-        toast("Actualizando análisis del modpack contra los OBB...");
+        toast("Actualizando análisis contra los recursos del juego...");
         Uri source=Uri.parse(sourceText);
         new Thread(()->{
             try{
@@ -627,6 +620,83 @@ public class MainActivity extends Activity {
         return null;
     }
 
+    private String packageAssetReport(){
+        StringBuilder out=new StringBuilder("APK instalados de GTA SA:\n");
+        try{
+            PackageInfo info=getPackageManager().getPackageInfo(GAME,0);
+            out.append("Versión: ").append(info.versionName).append("\n");
+            android.content.pm.ApplicationInfo app=info.applicationInfo;
+            if(app!=null){
+                List<String> paths=new ArrayList<>();
+                if(app.sourceDir!=null)paths.add(app.sourceDir);
+                if(app.splitSourceDirs!=null)Collections.addAll(paths,app.splitSourceDirs);
+                for(String path:paths){
+                    File f=new File(path);
+                    out.append(f.getName()).append(" · ").append(f.length()).append(" bytes · lectura: ").append(f.canRead()).append("\n");
+                }
+            }
+        }catch(Exception e){out.append("No se pudo consultar el paquete: ").append(e.getMessage());}
+        return out.toString();
+    }
+
+    private GameAssetSource gameAssets()throws IOException{
+        String version="";
+        List<File> apks=new ArrayList<>();
+        try{
+            PackageInfo info=getPackageManager().getPackageInfo(GAME,0);
+            version=info.versionName==null?"":info.versionName;
+            android.content.pm.ApplicationInfo app=info.applicationInfo;
+            if(app!=null){
+                if(app.sourceDir!=null)apks.add(new File(app.sourceDir));
+                if(app.splitSourceDirs!=null)for(String path:app.splitSourceDirs)if(path!=null)apks.add(new File(path));
+            }
+        }catch(Exception e){throw new IOException("No se pudo detectar GTA SA clásico instalado.",e);}
+        boolean newer=version.equals("2.11")||version.startsWith("2.11.");
+        File obb=gameObbRoot();
+        if(!newer&&obb!=null){
+            GameAssetSource source=GameAssetSource.fromObb(obb);
+            if(source.hasMain())return source;
+        }
+        GameAssetSource apk=GameAssetSource.fromArchives("APK/split APK instalados · GTA SA "+version,true,apks);
+        if(apk.hasMain())return apk;
+        if(newer)throw new IOException("No se encontró gta3.img en los APK legibles de GTA SA "+version+
+            ". Abre el juego y completa sus descargas. No se utilizarán OBB de una versión anterior automáticamente.\n"+packageAssetReport());
+        throw new IOException("No se encontró gta3.img en OBB ni APK instalados.\n"+packageAssetReport());
+    }
+
+    private void chooseModPackDestination(JSONObject mod,ModPackInstaller.Prepared prepared,GameAssetSource assets){
+        if(!assets.apkBased){
+            showModPackInstallConfirmation(mod,prepared,cleoFileSwapRoot(),true,assets.label);
+            return;
+        }
+        int userId=android.os.Process.myUid()/100000;
+        List<Path> paths=new ArrayList<>();
+        List<String> labels=new ArrayList<>();
+        for(String name:new String[]{"Android","Android_unprotected"}){
+            Path target=Paths.get("/storage/emulated/"+userId+"/"+name+"/data/"+GAME+"/files");
+            if(java.nio.file.Files.isDirectory(target,java.nio.file.LinkOption.NOFOLLOW_LINKS)){
+                paths.add(target);labels.add(name+"/data/.../files (solo gráficos)");
+            }
+        }
+        paths.add(cleoFileSwapRoot());labels.add("CLEO file-swap (solo si está confirmado)");
+        new AlertDialog.Builder(this).setTitle("GTA SA sin OBB · elegir destino")
+            .setItems(labels.toArray(new String[0]),(d,which)->{
+                boolean legacy=which==paths.size()-1;
+                ModPackInstaller.Prepared selected=prepared;
+                if(!legacy){
+                    List<ModPackInstaller.StagedItem> graphics=new ArrayList<>();
+                    for(ModPackInstaller.StagedItem item:prepared.staged){
+                        String rel=item.item.targetPath.toLowerCase(Locale.ROOT);
+                        if(rel.startsWith("texdb/")||rel.startsWith("anim/"))graphics.add(item);
+                    }
+                    selected=new ModPackInstaller.Prepared(prepared.plan,prepared.stageDirectory,graphics,prepared.textureAuditSummary+
+                        "\nModo externo: "+(prepared.staged.size()-graphics.size())+" archivos no gráficos excluidos (scripts CLEO no verificados).");
+                }
+                showModPackInstallConfirmation(mod,selected,paths.get(which),legacy,assets.label);
+            }).setNegativeButton("Cancelar",(d,w)->prepared.cleanup())
+            .setOnCancelListener(d->prepared.cleanup()).show();
+    }
+
     private void prepareModPackInstall(JSONObject mod){
         String sourceText=mod.optString("sourceUri","");
         if(sourceText.isEmpty()){toast("Vuelve a importar el archivo: no hay una ruta de origen guardada.");return;}
@@ -640,21 +710,21 @@ public class MainActivity extends Activity {
                 ArchiveFormat.Kind kind=ArchiveFormat.fromName(name(source));
                 ModPackInstaller.Prepared prepared;
                 File stageRoot=new File(getCacheDir(),"modpack-install-stage");
-                Set<String> inventory=ensureObbInventory();
-                File obbRoot=gameObbRoot();
+                GameAssetSource assets=gameAssets();
+                Set<String> inventory=ensureGameInventory(assets);
                 if(kind==ArchiveFormat.Kind.ZIP){
                     prepared=ModPackInstaller.prepareZip(
-                        ()->getContentResolver().openInputStream(source),stageRoot,selected,inventory,obbRoot);
+                        ()->getContentResolver().openInputStream(source),stageRoot,selected,inventory,assets);
                 }else if(kind==ArchiveFormat.Kind.RAR){
                     rar=stageRar(source);
-                    prepared=ModPackInstaller.prepareRar(rar,stageRoot,selected,inventory,obbRoot);
+                    prepared=ModPackInstaller.prepareRar(rar,stageRoot,selected,inventory,assets);
                 }else{
                     throw new IOException("Formato no compatible. Importa ZIP o RAR.");
                 }
                 final ModPackInstaller.Prepared ready=prepared;
                 runOnUiThread(()->{
                     if(isFinishing()||isDestroyed()){ready.cleanup();return;}
-                    showModPackInstallConfirmation(mod,ready);
+                    chooseModPackDestination(mod,ready,assets);
                 });
             }catch(Exception e){
                 String message=e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();
@@ -665,8 +735,8 @@ public class MainActivity extends Activity {
         },"prepare-modpack-install").start();
     }
 
-    private void showModPackInstallConfirmation(JSONObject mod,ModPackInstaller.Prepared prepared){
-        if(prepared.plan.files.isEmpty()){
+    private void showModPackInstallConfirmation(JSONObject mod,ModPackInstaller.Prepared prepared,Path target,boolean legacy,String origin){
+        if(prepared.staged.isEmpty()){
             String message="No hay archivos compatibles para instalar con los módulos seleccionados.\n\n"+
                 prepared.plan.summary()+
                 "\n\nLos DFF/IFP requieren integración en IMG y los TXD/PNG requieren conversión a la caché TEXDB. No se copiarán a ciegas.";
@@ -674,7 +744,6 @@ public class MainActivity extends Activity {
                 .setPositiveButton("Cerrar",(d,w)->prepared.cleanup()).show();
             return;
         }
-        Path target=cleoFileSwapRoot();
         boolean exists=java.nio.file.Files.isDirectory(target,java.nio.file.LinkOption.NOFOLLOW_LINKS);
         int graphicsCandidates=prepared.plan.dffCandidates+prepared.plan.txdCandidates+prepared.plan.ifpCandidates+prepared.plan.textureSourceCandidates;
         String resourceNote;
@@ -700,9 +769,10 @@ public class MainActivity extends Activity {
             resourceNote+="\nInventario OBB guardado: 0 entradas. La asignación se basa en las carpetas del modpack; el OBB original debe contener los IMG indicados.";
         String message="GTA SA Modpack · instalación preparada\n\n"+prepared.plan.summary()+
             (prepared.textureAuditSummary.isEmpty()?"":"\n\n"+prepared.textureAuditSummary)+
-            "\n\nDestino CLEO file-swap:\n"+target+
+            "\n\nOrigen base: "+origin+"\nDestino "+(legacy?"CLEO file-swap":"archivos externos (solo gráficos)")+":\n"+target+
             (exists?"\nLa carpeta de destino ya existe.":"\nLa carpeta no existe; se creará al instalar.")+
-            "\n\nREQUISITO: CLEO Android con soporte file-swap debe estar instalado y activo. Esta operación no instala la biblioteca CLEO. Los scripts se copian por extensión y ubicación; no se validan sus opcodes ni dependencias."+
+            (legacy?"\n\nREQUISITO: CLEO con file-swap debe estar instalado y activo. No se comprueban los opcodes de scripts.":
+                "\n\nREQUISITO: confirma que esta instalación de GTA SA admite reemplazar recursos desde files/. Un APK original no necesariamente los carga. Los scripts CLEO se excluyen de este modo.")+
             resourceNote+
             "\n\nLos DFF/IFP compatibles se integran en copias reconstruidas de los IMG. Los modelos DFF con texturas ausentes se omiten para evitar modelos blancos. Los TXD/PNG se convierten y se importan en TEXDB. Los OBB y archivos originales permanecen intactos."+
             "\n\nSe hará copia de seguridad de cada archivo que vaya a reemplazarse. Cierra GTA San Andreas antes de continuar.";
@@ -712,19 +782,22 @@ public class MainActivity extends Activity {
                 copyToClipboard("Plan de instalación GTA SA Modpack",message);
                 prepared.cleanup();
             })
-            .setPositiveButton("Instalar",(d,w)->performModPackInstall(mod,prepared)).show();
+            .setOnCancelListener(d->prepared.cleanup())
+            .setPositiveButton("Instalar",(d,w)->performModPackInstall(mod,prepared,target,legacy)).show();
     }
 
-    private void performModPackInstall(JSONObject mod,ModPackInstaller.Prepared prepared){
+    private void performModPackInstall(JSONObject mod,ModPackInstaller.Prepared prepared,Path target,boolean legacy){
         if(android.os.Build.VERSION.SDK_INT>=30&&!android.os.Environment.isExternalStorageManager()){
             prepared.cleanup();
             new AlertDialog.Builder(this).setTitle("Falta permiso de almacenamiento")
-                .setMessage("Concede el acceso a todos los archivos para escribir en la carpeta CLEO documentada.")
+                .setMessage("Concede el acceso a todos los archivos para escribir en el destino seleccionado. Android puede seguir bloqueando Android/data.")
                 .setNegativeButton("Cerrar",null)
                 .setPositiveButton("Abrir ajustes",(d,w)->openAllFilesSettings()).show();
             return;
         }
-        Path target=cleoFileSwapRoot();
+        if(!legacy&&!java.nio.file.Files.isDirectory(target,java.nio.file.LinkOption.NOFOLLOW_LINKS)){
+            prepared.cleanup();toast("La carpeta files/ seleccionada ya no existe.");return;
+        }
         File backup=new File(getFilesDir(),"mod_install_backups/"+System.currentTimeMillis());
         new Thread(()->{
             try{
@@ -752,7 +825,7 @@ public class MainActivity extends Activity {
                         "\nArchivos anteriores respaldados: "+result.backupCount+
                         "\nDestino: "+result.targetRoot+
                         "\nCopia privada: "+result.backupDirectory+
-                        "\n\nReinicia GTA San Andreas para probar. Los recursos se activarán solo si CLEO Android y su función file-swap están instalados y son compatibles.";
+                        "\n\nReinicia GTA San Andreas para probar. "+(legacy?"Requiere CLEO file-swap compatible.":"Requiere un cargador compatible con los recursos externos en files/. Los scripts no se instalaron.");
                     showSaveOperationResult("Instalación de GTA SA Modpack",report);
                 });
             }catch(Exception e){
@@ -952,7 +1025,8 @@ public class MainActivity extends Activity {
         if(!rwAssets.isEmpty()){
             try{obbInventory=ensureObbInventory();}
             catch(IOException scanError){
-                inventoryWarning="\n\nNo se pudo validar automáticamente el inventario OBB: "+scanError.getMessage();
+                obbInventory=Collections.emptySet();
+                inventoryWarning="\n\nNo se pudo validar automáticamente el inventario IMG: "+scanError.getMessage();
             }
         }
         String destinationIntro=obbInventory.isEmpty()?"Destinos orientativos, no verificados contra el juego.":"Destinos comparados contra el inventario IMG del juego.";
@@ -1115,7 +1189,8 @@ public class MainActivity extends Activity {
         if(!rwAssets.isEmpty()){
             try{obbInventory=ensureObbInventory();}
             catch(IOException scanError){
-                inventoryWarning="\n\nNo se pudo validar automáticamente el inventario OBB: "+scanError.getMessage();
+                obbInventory=Collections.emptySet();
+                inventoryWarning="\n\nNo se pudo validar automáticamente el inventario IMG: "+scanError.getMessage();
             }
         }
         String destinationIntro=obbInventory.isEmpty()?"Destinos orientativos, no verificados contra el juego.":"Destinos comparados contra el inventario IMG del juego.";
