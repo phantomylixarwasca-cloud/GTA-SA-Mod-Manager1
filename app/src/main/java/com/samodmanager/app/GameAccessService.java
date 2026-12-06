@@ -43,8 +43,19 @@ public final class GameAccessService extends IGameAccess.Stub {
             return "Mod Loader: carpeta y registro detectados en "+game.resolve("files/modloader")+
                 "\nEscritura aparente en files/: "+Files.isWritable(game.resolve("files"))+
                 "\nEspacio libre: "+(game.toFile().getUsableSpace()/1048576L)+" MiB\n"+recoveryReport(game)+
-                "\nConfirma que el menú Mod Loader aparece dentro de GTA SA 2.11.";
+                "\n"+cleoReport(game)+"\nConfirma que el menú Mod Loader aparece dentro de GTA SA 2.11.";
         }catch(Exception e){return "Mod Loader no confirmado: "+e.getMessage();}
+    }
+    private static String cleoReport(Path game){
+        try{
+            Path dir=game.resolve("files/modloader/samm-cleo-test");
+            if(!Files.exists(dir,LinkOption.NOFOLLOW_LINKS))return "Prueba CLEO: no instalada.";
+            safeDirectory(dir);
+            Path log=dir.resolve("samm-cleo-test.log");
+            String installed=Files.isRegularFile(dir.resolve("libsamcleo_test.so"),LinkOption.NOFOLLOW_LINKS)?"plugin presente":"plugin retirado";
+            if(!Files.isRegularFile(log,LinkOption.NOFOLLOW_LINKS)||Files.size(log)>65536)return "Prueba CLEO: "+installed+" · sin informe de ejecución.";
+            return "Prueba CLEO: "+installed+"\n"+new String(Files.readAllBytes(log),java.nio.charset.StandardCharsets.UTF_8);
+        }catch(Exception e){return "Informe CLEO no disponible: "+e.getMessage();}
     }
     private static String recoveryReport(Path game){
         StringBuilder out=new StringBuilder("Revisión de instalaciones anteriores (solo lectura):");
@@ -74,7 +85,7 @@ public final class GameAccessService extends IGameAccess.Stub {
         return out.toString();
     }
     private static boolean allowed(String name){
-        return name.matches("modloader/samm-[0-9a-f-]{36}/(models/[a-z0-9_\\-]{1,19}\\.dff|textures/[a-z0-9_]{1,32}\\.png)")||
+        return CleoTestPlugin.TARGET.equals(name)||name.matches("modloader/samm-[0-9a-f-]{36}/(models/[a-z0-9_\\-]{1,19}\\.dff|textures/[a-z0-9_]{1,32}\\.png)")||
             name.matches("anim/(anim|cuts)\\.img")||
             name.matches("texdb/(gta3|gta_int|player|cutscene)\\.img")||
             name.matches("texdb/(gta3|gta_int|player|cutscene|txd)(/(gta3|gta_int|player|cutscene|txd))?\\.(txt|(dxt|etc|pvr)\\.(dat|toc|tmb))");
@@ -109,6 +120,10 @@ public final class GameAccessService extends IGameAccess.Stub {
                 try(OutputStream out=new BufferedOutputStream(new FileOutputStream(output))){
                     long remaining=size;
                     while(remaining>0){int n=input.read(buffer,0,(int)Math.min(buffer.length,remaining));if(n<0)throw new EOFException("Transferencia incompleta: "+name);out.write(buffer,0,n);remaining-=n;}
+                }
+                if(CleoTestPlugin.TARGET.equals(name)){
+                    if(!CleoTestPlugin.isArm64(output))throw new IOException("Plugin de prueba no es ARM64.");
+                    if(Files.exists(game.resolve("files").resolve(name),LinkOption.NOFOLLOW_LINKS))throw new IOException("Retira primero la prueba CLEO existente.");
                 }
                 ModPackInstallPlan.InstallItem item=new ModPackInstallPlan.InstallItem(name,name,"main","GRAPHICS",size);
                 items.add(new ModPackInstaller.StagedItem(item,output));

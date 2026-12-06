@@ -58,14 +58,22 @@ jobs:
           java -cp /tmp/mod-tests com.samodmanager.app.GameAssetSourceTest
           java -cp /tmp/mod-tests com.samodmanager.app.LooseModPreparerTest
           java -cp /tmp/mod-tests com.samodmanager.app.CleoAbiProbeTest
+      - name: Build ARM64 CLEO synthetic test plugin
+        run: |
+          NDK="$ANDROID_HOME/ndk/27.2.12479018"
+          if [ ! -d "$NDK" ]; then sdkmanager 'ndk;27.2.12479018'; fi
+          TOOL="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          mkdir -p app/src/main/assets/cleo
+          "$TOOL/aarch64-linux-android26-clang++" -std=c++17 -O2 -fPIC -shared -static-libstdc++ -Wl,-z,max-page-size=16384 -Wl,--no-undefined native/cleo_test.cpp -llog -ldl -o app/src/main/assets/cleo/libsamcleo_test.so
+          "$TOOL/llvm-readelf" -h -l -d app/src/main/assets/cleo/libsamcleo_test.so
       - name: Test local APK preparation
         run: gradle --no-daemon :app:testDebugUnitTest
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
       - name: Name APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk SA-Mod-Manager-0.8.5-debug.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk SA-Mod-Manager-0.8.6-debug.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: SA-Mod-Manager-0.8.5
-          path: SA-Mod-Manager-0.8.5-debug.apk
+          name: SA-Mod-Manager-0.8.6
+          path: SA-Mod-Manager-0.8.6-debug.apk
           retention-days: 7

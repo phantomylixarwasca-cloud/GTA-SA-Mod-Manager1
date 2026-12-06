@@ -158,6 +158,9 @@ public class MainActivity extends Activity {
         add(loaderPanel,text("Importa el ZIP original del cargador y exporta una copia firmada de GTA SA. No modifica ni desinstala el juego. Antes de cambiar de APK, exporta y verifica tus partidas.",14,MUTED));
         add(loaderPanel,button("Preparar APK con Mod Loader",()->pickLoader()));
         add(loaderPanel,button("Diagnosticar motor CLEO ARM64 (solo lectura)",()->probeCleoAbi()));
+        add(loaderPanel,button("Instalar prueba nativa CLEO ARM64",()->confirmCleoTest()));
+        add(loaderPanel,button("Leer informe de prueba CLEO",()->readCleoTest()));
+        add(loaderPanel,button("Retirar prueba nativa CLEO",()->removeCleoTest()));
         add(root,loaderPanel);
         importButton=button("＋  Importar mod ZIP / RAR",()->{
             Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -1059,6 +1062,87 @@ public class MainActivity extends Activity {
             if(c!=null&&c.moveToFirst())return c.getString(0);
         }catch(Exception ignored){}
         return "Archivo comprimido";
+    }
+    private void confirmCleoTest(){
+        new AlertDialog.Builder(this).setTitle("Prueba experimental CLEO ARM64")
+            .setMessage("Cierra GTA SA y respalda tus partidas. Se instalará únicamente un plugin propio de prueba que ejecuta NOP y finalización de un script sintético una vez al abrir una partida. No ejecuta tus scripts CSA/CSI. Puede provocar un cierre si el motor no responde como se espera. Puedes retirar el plugin sin reinstalar GTA.")
+            .setNegativeButton("Cancelar",null).setPositiveButton("Instalar prueba",(d,w)->{
+                runBusy("Verificando GTA y plugin CLEO",()->{
+                    try{
+                        PackageInfo info=getPackageManager().getPackageInfo(GAME,0);
+                        List<File> apks=new ArrayList<>();apks.add(new File(info.applicationInfo.sourceDir));
+                        if(info.applicationInfo.splitSourceDirs!=null)for(String s:info.applicationInfo.splitSourceDirs)apks.add(new File(s));
+                        String abi=CleoAbiProbe.inspectInstalled(apks,getCacheDir(),info.versionName);
+                        if(!"2.11.311".equals(info.versionName)||!abi.contains("SHA256: "+CleoTestPlugin.HASH))
+                            throw new IOException("libGame.so no coincide con la versión exacta analizada.");
+                        ModPackInstaller.Prepared prepared=CleoTestPlugin.prepare(getAssets().open("cleo/libsamcleo_test.so"),getCacheDir());
+                        runOnUiThread(()->{
+                            if(isFinishing()||isDestroyed()){prepared.cleanup();return;}
+                            new AlertDialog.Builder(this).setTitle("Plugin comprobado")
+                                .setMessage("Biblioteca ARM64 de prueba preparada. Confirma que GTA está cerrado.")
+                                .setNegativeButton("Cancelar",(x,y)->prepared.cleanup()).setOnCancelListener(x->prepared.cleanup())
+                                .setPositiveButton("Transferir",(x,y)->installCleoTest(prepared)).show();
+                        });
+                    }catch(Exception e){runOnUiThread(()->showSaveOperationResult("CLEO no instalado",String.valueOf(e.getMessage())));}
+                });
+            }).show();
+    }
+    private void installCleoTest(ModPackInstaller.Prepared prepared){
+        ProgressWindow window=beginProgress("Instalando prueba CLEO");
+        if(window==null){prepared.cleanup();return;}
+        getAccessController().execute((api,user)->{
+            android.os.ParcelFileDescriptor[] pipe=android.os.ParcelFileDescriptor.createPipe();
+            ModPackInstaller.StagedItem item=prepared.staged.get(0);
+            java.util.concurrent.atomic.AtomicReference<Exception> error=new java.util.concurrent.atomic.AtomicReference<>();
+            Thread sender=new Thread(()->{
+                try(DataOutputStream out=new DataOutputStream(new android.os.ParcelFileDescriptor.AutoCloseOutputStream(pipe[1]));
+                    InputStream in=new FileInputStream(item.stagedFile)){
+                    out.writeInt(1);out.writeLong(item.item.size);out.writeUTF(item.item.targetPath);out.writeLong(item.item.size);
+                    byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);
+                }catch(Exception e){error.set(e);}
+            },"samm-cleo-transfer");sender.start();
+            String result;
+            try{result=api.installGraphics(user,pipe[0],new IOperationProgress.Stub(){
+                @Override public void update(String phase,long done,long total){window.update(phase,done,total);}
+            });}finally{try{pipe[0].close();}catch(IOException ignored){}sender.join();}
+            if(error.get()!=null&&!result.contains("\"error\""))throw error.get();
+            return result;
+        },result->{
+            endProgress(window);prepared.cleanup();
+            try{
+                JSONObject record=new JSONObject(result);
+                if(record.has("error"))throw new IOException(record.getString("error"));
+                getSharedPreferences("cleo_test",MODE_PRIVATE).edit().putString("token",record.getString("token")).apply();
+                showSaveOperationResult("Prueba CLEO instalada","Abre GTA y entra en una partida (no guardes durante esta prueba). Cierra el juego y pulsa Leer informe de prueba CLEO. Si se cierra inesperadamente, retira la prueba.");
+            }catch(Exception e){showSaveOperationResult("CLEO no confirmado",result);}
+        });
+    }
+    private void readCleoTest(){
+        ProgressWindow window=beginProgress("Leyendo informe CLEO");
+        if(window==null)return;
+        getAccessController().execute((api,user)->api.loaderStatus(user),message->{
+            endProgress(window);
+            new AlertDialog.Builder(this).setTitle("Informe CLEO").setMessage(message)
+                .setNeutralButton("Copiar",(d,w)->copyToClipboard("Informe CLEO",message)).setPositiveButton("Cerrar",null).show();
+        });
+    }
+    private void removeCleoTest(){
+        String token=getSharedPreferences("cleo_test",MODE_PRIVATE).getString("token","");
+        if(token.isEmpty()){toast("No hay una prueba CLEO registrada.");return;}
+        new AlertDialog.Builder(this).setTitle("Retirar prueba CLEO")
+            .setMessage("Cierra completamente GTA SA. Solo se revertirá el plugin de prueba.")
+            .setNegativeButton("Cancelar",null).setPositiveButton("Retirar",(d,w)->{
+                ProgressWindow window=beginProgress("Retirando prueba CLEO");
+                if(window==null)return;
+                getAccessController().execute((api,user)->api.rollbackGraphics(user,token,new IOperationProgress.Stub(){
+                    @Override public void update(String phase,long done,long total){window.update(phase,done,total);}
+                }),result->{
+                    endProgress(window);
+                    try{JSONObject r=new JSONObject(result);if(!r.has("error")&&r.getJSONArray("conflicts").length()==0)
+                        getSharedPreferences("cleo_test",MODE_PRIVATE).edit().remove("token").apply();}catch(Exception ignored){}
+                    showSaveOperationResult("Retirar prueba CLEO",result);
+                });
+            }).show();
     }
     private void probeCleoAbi(){
         runBusy("Diagnóstico CLEO ARM64",()->{
