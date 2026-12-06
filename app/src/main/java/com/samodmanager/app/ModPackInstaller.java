@@ -69,6 +69,10 @@ final class ModPackInstaller {
 
     static Prepared prepareZip(StreamSource source,File cacheRoot,Set<String> selectedModules,
             Set<String> obbInventory,GameAssetSource assets)throws Exception{
+        return prepareZip(source,cacheRoot,selectedModules,obbInventory,assets,false);
+    }
+    static Prepared prepareZip(StreamSource source,File cacheRoot,Set<String> selectedModules,
+            Set<String> obbInventory,GameAssetSource assets,boolean loose)throws Exception{
         File stage=createStageDirectory(cacheRoot);
         boolean success=false;
         try{
@@ -77,6 +81,24 @@ final class ModPackInstaller {
             ModPackInstallPlan.Result plan=ModPackInstallPlan.build(entries,selectedModules,obbInventory);
             OperationProgress.report("Extrayendo archivos ZIP",0,0);
             List<StagedItem> staged=extractZip(source,plan,stage);
+            if(loose){
+                List<StagedItem> candidates=LooseModPreparer.candidates(staged,obbInventory);
+                Map<String,Set<String>> baseNames=new LinkedHashMap<>();
+                for(String cache:new String[]{"gta3","gta_int"}){
+                    boolean present=false;
+                    for(StagedItem item:candidates)if(item.item.targetPath.equals(ModPackInstallPlan.IMG_RESOURCE_PREFIX+"texdb/"+cache+".img")){present=true;break;}
+                    if(present)baseNames.put(cache,TexdbTxdImporter.readManifestOnly(assets,cache));
+                }
+                TextureReferenceResolver.Result audit=TextureReferenceResolver.resolve(candidates,baseNames);
+                List<StagedItem> individual=LooseModPreparer.build(candidates,audit,stage,obbInventory);
+                validateStaged(individual);
+                long bytes=0;int models=0,pngs=0;
+                for(StagedItem item:individual){bytes=Math.addExact(bytes,item.item.size);if(item.item.targetPath.endsWith(".dff"))models++;else pngs++;}
+                success=true;
+                return new Prepared(plan,stage,individual,audit.summary()+
+                    "\nModo ligero: "+models+" DFF existentes y "+pngs+" PNG de referencias verificadas. Total: "+bytes+" bytes."+
+                    "\nSin reconstruir IMG/TEXDB. No se incluyen CLEO, animaciones, ropa de player, modelos nuevos ni texturas sin referencias verificadas.");
+            }
             OperationProgress.report("Comprobando referencias de texturas",0,0);
             TextureReferenceResolver.Result textureResolution=TextureReferenceResolver.resolve(staged,assets,stage);
             staged=omitDffsWithUnresolvedTextures(staged,textureResolution);
@@ -99,6 +121,10 @@ final class ModPackInstaller {
 
     static Prepared prepareRar(File rarFile,File cacheRoot,Set<String> selectedModules,
             Set<String> obbInventory,GameAssetSource assets)throws Exception{
+        return prepareRar(rarFile,cacheRoot,selectedModules,obbInventory,assets,false);
+    }
+    static Prepared prepareRar(File rarFile,File cacheRoot,Set<String> selectedModules,
+            Set<String> obbInventory,GameAssetSource assets,boolean loose)throws Exception{
         if(rarFile==null||!rarFile.isFile())throw new IOException("Archivo RAR temporal no disponible.");
         File stage=createStageDirectory(cacheRoot);
         boolean success=false;
@@ -152,6 +178,24 @@ final class ModPackInstaller {
                 actualTotal+=copied;
                 if(actualTotal>MAX_TOTAL_BYTES)throw new IOException("El RAR supera 512 MiB extraídos.");
                 staged.add(new StagedItem(item,destination));
+            }
+            if(loose){
+                List<StagedItem> candidates=LooseModPreparer.candidates(staged,obbInventory);
+                Map<String,Set<String>> baseNames=new LinkedHashMap<>();
+                for(String cache:new String[]{"gta3","gta_int"}){
+                    boolean present=false;
+                    for(StagedItem item:candidates)if(item.item.targetPath.equals(ModPackInstallPlan.IMG_RESOURCE_PREFIX+"texdb/"+cache+".img")){present=true;break;}
+                    if(present)baseNames.put(cache,TexdbTxdImporter.readManifestOnly(assets,cache));
+                }
+                TextureReferenceResolver.Result audit=TextureReferenceResolver.resolve(candidates,baseNames);
+                List<StagedItem> individual=LooseModPreparer.build(candidates,audit,stage,obbInventory);
+                validateStaged(individual);
+                long bytes=0;int models=0,pngs=0;
+                for(StagedItem item:individual){bytes=Math.addExact(bytes,item.item.size);if(item.item.targetPath.endsWith(".dff"))models++;else pngs++;}
+                success=true;
+                return new Prepared(plan,stage,individual,audit.summary()+
+                    "\nModo ligero: "+models+" DFF existentes y "+pngs+" PNG de referencias verificadas. Total: "+bytes+" bytes."+
+                    "\nSin reconstruir IMG/TEXDB. No se incluyen CLEO, animaciones, ropa de player, modelos nuevos ni texturas sin referencias verificadas.");
             }
             OperationProgress.report("Comprobando referencias de texturas",0,0);
             TextureReferenceResolver.Result textureResolution=TextureReferenceResolver.resolve(staged,assets,stage);

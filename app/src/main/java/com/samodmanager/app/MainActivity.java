@@ -755,29 +755,16 @@ public class MainActivity extends Activity {
             showModPackInstallConfirmation(mod,prepared,cleoFileSwapRoot(),true,assets.label);
             return;
         }
-        new AlertDialog.Builder(this).setTitle("GTA SA 2.11 · destino real")
-            .setItems(new String[]{"Android/data/.../files · Shizuku + Mod Loader (gráficos)",
-                "CLEO file-swap (solo si está confirmado)"},(d,which)->{
-                if(which==1){showModPackInstallConfirmation(mod,prepared,cleoFileSwapRoot(),true,assets.label);return;}
-                List<ModPackInstaller.StagedItem> graphics=new ArrayList<>();
-                for(ModPackInstaller.StagedItem item:prepared.staged){
-                    String rel=item.item.targetPath.toLowerCase(Locale.ROOT);
-                    if(rel.startsWith("texdb/")||rel.startsWith("anim/"))graphics.add(item);
-                }
-                if(graphics.isEmpty()){prepared.cleanup();toast("No hay recursos gráficos compatibles.");return;}
-                new AlertDialog.Builder(this).setTitle("Confirmar Mod Loader + Shizuku")
-                    .setMessage("Destino: Android/data/com.rockstargames.gtasa/files/\n"+
-                        "Archivos gráficos: "+graphics.size()+"\n"+
-                        "Scripts y otros archivos excluidos: "+(prepared.staged.size()-graphics.size())+
-                        "\n\n"+prepared.textureAuditSummary+
-                        "\n\nRequiere Mod Loader para GTA SA 2.11 instalado y ejecutado (menú Mod Loader visible en el juego). "+
-                        "Shizuku comprobará su carpeta y registro antes de modificar archivos. "+
-                        "Cierra GTA SA. Se respaldarán los recursos externos existentes; el APK no se modificará.")
-                    .setNegativeButton("Cancelar",(a,b)->prepared.cleanup())
-                    .setOnCancelListener(a->prepared.cleanup())
-                    .setPositiveButton("Confirmo cargador e instalar",(a,b)->installStandardGraphics(mod,prepared,graphics)).show();
-            }).setNegativeButton("Cancelar",(d,w)->prepared.cleanup())
-            .setOnCancelListener(d->prepared.cleanup()).show();
+        if(prepared.staged.isEmpty()){prepared.cleanup();toast("No hay modelos y texturas compatibles para el modo ligero.");return;}
+        long bytes=0;for(ModPackInstaller.StagedItem item:prepared.staged)bytes+=item.item.size;
+        new AlertDialog.Builder(this).setTitle("Mod Loader · instalación ligera")
+            .setMessage("Destino: Android/data/com.rockstargames.gtasa/files/modloader/\n"+
+                "Archivos individuales: "+prepared.staged.size()+"\nTamaño: "+String.format(Locale.ROOT,"%.1f MiB",bytes/1048576.0)+
+                "\n\n"+prepared.textureAuditSummary+
+                "\n\nRequiere Mod Loader activo y Shizuku. Cierra GTA SA antes de instalar. El cargador creará su IMG pequeño de caché al iniciar.")
+            .setNegativeButton("Cancelar",(a,b)->prepared.cleanup())
+            .setOnCancelListener(a->prepared.cleanup())
+            .setPositiveButton("Instalar",(a,b)->installStandardGraphics(mod,prepared,prepared.staged)).show();
     }
 
     private void installStandardGraphics(JSONObject mod,ModPackInstaller.Prepared prepared,List<ModPackInstaller.StagedItem> graphics){
@@ -792,7 +779,7 @@ public class MainActivity extends Activity {
             final long total=size;
             Thread sender=new Thread(()->{
                 try(DataOutputStream out=new DataOutputStream(new BufferedOutputStream(new android.os.ParcelFileDescriptor.AutoCloseOutputStream(pipe[1])))){
-                    out.writeInt(graphics.size());
+                    out.writeInt(graphics.size());out.writeLong(total);
                     long copied=0,lastUpdate=0;
                     byte[] buffer=new byte[262144];
                     for(ModPackInstaller.StagedItem item:graphics){
@@ -833,11 +820,12 @@ public class MainActivity extends Activity {
                     "\nRespaldos: "+record.optInt("backupCount")+"\nDestino: "+record.getString("targetRoot")+
                     "\nRegistro de recuperación: "+record.getString("backupDirectory")+
                     "\n\nReinicia GTA SA y comprueba los gráficos. CLEO no se instaló.");
-            }catch(Exception e){showSaveOperationResult("Instalación no confirmada",reply);}
+            }catch(Exception e){showSaveOperationResult("Instalación no confirmada",e.getMessage()==null?reply:e.getMessage());}
         });
     }
 
     private void prepareModPackInstall(JSONObject mod){
+        if(mod.has("lastInstall")){toast("Revierte primero la instalación anterior de este paquete.");return;}
         String sourceText=mod.optString("sourceUri","");
         if(sourceText.isEmpty()){toast("Vuelve a importar el archivo: no hay una ruta de origen guardada.");return;}
         Set<String> selected=selectedModuleIds(mod);
@@ -856,10 +844,10 @@ public class MainActivity extends Activity {
                 Set<String> inventory=ensureGameInventory(assets);
                 if(kind==ArchiveFormat.Kind.ZIP){
                     prepared=ModPackInstaller.prepareZip(
-                        ()->getContentResolver().openInputStream(source),stageRoot,selected,inventory,assets);
+                        ()->getContentResolver().openInputStream(source),stageRoot,selected,inventory,assets,assets.apkBased);
                 }else if(kind==ArchiveFormat.Kind.RAR){
                     rar=stageRar(source);
-                    prepared=ModPackInstaller.prepareRar(rar,stageRoot,selected,inventory,assets);
+                    prepared=ModPackInstaller.prepareRar(rar,stageRoot,selected,inventory,assets,assets.apkBased);
                 }else{
                     throw new IOException("Formato no compatible. Importa ZIP o RAR.");
                 }

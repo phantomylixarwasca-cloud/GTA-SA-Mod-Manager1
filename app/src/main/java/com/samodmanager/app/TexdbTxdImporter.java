@@ -21,6 +21,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.LinkedHashSet;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
 import java.util.zip.CRC32;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -253,6 +257,20 @@ final class TexdbTxdImporter {
             if (entry.name != null && !entry.name.trim().isEmpty())
                 names.add(entry.name.toLowerCase(Locale.ROOT));
         return java.util.Collections.unmodifiableSet(names);
+    }
+
+    static Set<String> readManifestOnly(GameAssetSource assets,String cacheName)throws IOException{
+        if(!isSafeCacheName(cacheName))throw new IOException("Caché no permitida.");
+        GameAssetSource.Asset asset=assets.require(assets.cachePrefix(cacheName)+cacheName+".txt");
+        if(asset.size>16L*1024*1024)throw new IOException("Manifiesto TEXDB demasiado grande.");
+        List<String> lines=new ArrayList<>();
+        try(BufferedReader reader=new BufferedReader(new InputStreamReader(asset.open(),StandardCharsets.UTF_8))){
+            String line;while((line=reader.readLine())!=null){lines.add(line);if(lines.size()>MAX_TEXTURES*4)throw new IOException("Manifiesto fuera de rango.");}
+        }
+        Set<String> names=new LinkedHashSet<>();
+        for(ManifestEntry entry:parseManifest(lines))if(entry.name!=null&&!entry.name.trim().isEmpty())names.add(entry.name.toLowerCase(Locale.ROOT));
+        if(names.isEmpty())throw new IOException("Manifiesto de texturas vacío.");
+        return names;
     }
 
     private static void extractCacheFromAssets(GameAssetSource assets,String cacheName,File destination)throws IOException {

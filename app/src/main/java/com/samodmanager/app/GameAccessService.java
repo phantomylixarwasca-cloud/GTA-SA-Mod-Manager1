@@ -42,11 +42,40 @@ public final class GameAccessService extends IGameAccess.Stub {
         try{Path game=root(userId);requireLoader(game);
             return "Mod Loader: carpeta y registro detectados en "+game.resolve("files/modloader")+
                 "\nEscritura aparente en files/: "+Files.isWritable(game.resolve("files"))+
+                "\nEspacio libre: "+(game.toFile().getUsableSpace()/1048576L)+" MiB\n"+recoveryReport(game)+
                 "\nConfirma que el menú Mod Loader aparece dentro de GTA SA 2.11.";
         }catch(Exception e){return "Mod Loader no confirmado: "+e.getMessage();}
     }
+    private static String recoveryReport(Path game){
+        StringBuilder out=new StringBuilder("Revisión de instalaciones anteriores (solo lectura):");
+        for(String directory:new String[]{"files/texdb","files/anim",".samm-backups"}){
+            Path root=game.resolve(directory);
+            try{
+                if(!Files.isDirectory(root,LinkOption.NOFOLLOW_LINKS)){out.append("\n").append(directory).append(": no existe");continue;}
+                long bytes=0;int files=0;
+                try(java.util.stream.Stream<Path> paths=Files.walk(root,6)){
+                    Iterator<Path> it=paths.iterator();
+                    while(it.hasNext()){
+                        Path f=it.next();if(Files.isRegularFile(f,LinkOption.NOFOLLOW_LINKS)){bytes=Math.addExact(bytes,Files.size(f));files++;}
+                    }
+                }
+                out.append("\n").append(directory).append(": ").append(files).append(" archivos · ").append(bytes/1048576L).append(" MiB");
+                if(directory.equals(".samm-backups")){
+                    try(java.util.stream.Stream<Path> dirs=Files.list(root)){
+                        Iterator<Path> it=dirs.iterator();
+                        while(it.hasNext()){
+                            Path d=it.next();if(!Files.isDirectory(d,LinkOption.NOFOLLOW_LINKS))continue;
+                            out.append("\n  ").append(d.getFileName()).append(Files.isRegularFile(d.resolve("record.json"),LinkOption.NOFOLLOW_LINKS)?" · registro presente":" · sin registro final; conservar");
+                        }
+                    }
+                }
+            }catch(Exception e){out.append("\n").append(directory).append(": ").append(e.getMessage());}
+        }
+        return out.toString();
+    }
     private static boolean allowed(String name){
-        return name.matches("anim/(anim|cuts)\\.img")||
+        return name.matches("modloader/samm-[0-9a-f-]{36}/(models/[a-z0-9_\\-]{1,19}\\.dff|textures/[a-z0-9_]{1,32}\\.png)")||
+            name.matches("anim/(anim|cuts)\\.img")||
             name.matches("texdb/(gta3|gta_int|player|cutscene)\\.img")||
             name.matches("texdb/(gta3|gta_int|player|cutscene|txd)(/(gta3|gta_int|player|cutscene|txd))?\\.(txt|(dxt|etc|pvr)\\.(dat|toc|tmb))");
     }
@@ -61,13 +90,20 @@ public final class GameAccessService extends IGameAccess.Stub {
             transaction=Files.createDirectory(backups.resolve(token));
             stage=Files.createDirectory(transaction.resolve("stage"));
             int count=input.readInt();
-            if(count<1||count>128)throw new IOException("Cantidad de archivos gráficos no válida.");
+            if(count<1||count>4096)throw new IOException("Cantidad de archivos gráficos no válida.");
+            long declared=input.readLong();
+            if(declared<=0||declared>12L*1024*1024*1024)throw new IOException("Tamaño total no válido.");
+            long needed=Math.addExact(Math.multiplyExact(declared,2),64L*1024*1024);
+            long free=stage.toFile().getUsableSpace();
+            if(free<needed)throw new IOException("Espacio insuficiente antes de instalar. Libre: "+free+" bytes; requerido temporal: "+needed+" bytes.");
+            long received=0;
             Set<String> seen=new HashSet<>();List<ModPackInstaller.StagedItem> items=new ArrayList<>();
             byte[] buffer=new byte[262144];
             for(int i=0;i<count;i++){
                 String name=input.readUTF();long size=input.readLong();
                 if(!allowed(name)||!seen.add(name)||size<=0||size>MAX_DAT)
                     throw new IOException("Recurso no permitido: "+name);
+                received=Math.addExact(received,size);if(received>declared)throw new IOException("Transferencia supera tamaño declarado.");
                 if(stage.toFile().getUsableSpace()<size)throw new IOException("Almacenamiento insuficiente.");
                 File output=stage.resolve(i+".bin").toFile();
                 try(OutputStream out=new BufferedOutputStream(new FileOutputStream(output))){
@@ -77,7 +113,14 @@ public final class GameAccessService extends IGameAccess.Stub {
                 ModPackInstallPlan.InstallItem item=new ModPackInstallPlan.InstallItem(name,name,"main","GRAPHICS",size);
                 items.add(new ModPackInstaller.StagedItem(item,output));
             }
-            if(input.read()!=-1)throw new IOException("Datos adicionales en la transferencia.");
+            if(received!=declared||input.read()!=-1)throw new IOException("Transferencia incompleta o con datos adicionales.");
+            long backupsBytes=0;
+            for(ModPackInstaller.StagedItem item:items){
+                Path target=game.resolve("files").resolve(item.item.targetPath).normalize();
+                if(Files.isRegularFile(target,LinkOption.NOFOLLOW_LINKS))backupsBytes=Math.addExact(backupsBytes,Files.size(target));
+            }
+            long applySpace=Math.addExact(Math.addExact(received,backupsBytes),32L*1024*1024);
+            if(stage.toFile().getUsableSpace()<applySpace)throw new IOException("Espacio insuficiente para instalar con respaldos. No se modificó el juego. Requerido: "+applySpace+" bytes.");
             ModPackInstaller.Prepared prepared=new ModPackInstaller.Prepared(null,stage.toFile(),items,"");
             File backup=transaction.resolve("originals").toFile();
             ModPackInstaller.InstallResult result;
@@ -110,7 +153,7 @@ public final class GameAccessService extends IGameAccess.Stub {
             Path game=root(userId),transaction=game.resolve(".samm-backups").resolve(token);
             safeDirectory(game.resolve("files"));safeDirectory(transaction);
             Path manifest=transaction.resolve("record.json");
-            if(!Files.isRegularFile(manifest,LinkOption.NOFOLLOW_LINKS)||Files.isSymbolicLink(manifest)||Files.size(manifest)>262144)throw new IOException("Registro no disponible.");
+            if(!Files.isRegularFile(manifest,LinkOption.NOFOLLOW_LINKS)||Files.isSymbolicLink(manifest)||Files.size(manifest)>2097152)throw new IOException("Registro no disponible.");
             JSONObject record=new JSONObject(new String(Files.readAllBytes(manifest),java.nio.charset.StandardCharsets.UTF_8));
             JSONArray files=record.getJSONArray("files");List<ModPackInstaller.InstalledFile> entries=new ArrayList<>();
             for(int i=0;i<files.length();i++){
