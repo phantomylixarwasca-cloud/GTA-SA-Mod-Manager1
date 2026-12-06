@@ -124,7 +124,9 @@ final class TexdbTxdImporter {
 
         int importedTextures = 0;
         try {
+            int sourceIndexProgress=0;
             for (Source source : sources) {
+                OperationProgress.report("TEXDB "+cacheName+" · fuentes",sourceIndexProgress++,sources.size());
                 if (source == null || source.file == null || !source.file.isFile())
                     throw new IOException("TXD temporal no disponible: " + (source == null ? "" : source.archivePath));
                 List<RenderWareTxdDecoder.Texture> textures = decodeSource(source);

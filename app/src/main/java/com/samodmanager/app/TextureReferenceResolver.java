@@ -183,7 +183,9 @@ final class TextureReferenceResolver {
         Map<String, String> fingerprintCache = new HashMap<>();
         int analyzed = 0, matched = 0, rewritten = 0, checked = 0, prefixAliases = 0;
 
+        int progressIndex=0;
         for (ModPackInstaller.StagedItem dff : dffs) {
+            OperationProgress.report("Comprobando modelos DFF",progressIndex++,dffs.size());
             String container = dff.item.targetPath.substring(ModPackInstallPlan.IMG_RESOURCE_PREFIX.length());
             String cache = cacheFromImgContainer(container).toLowerCase(Locale.ROOT);
             if (cache.isEmpty()) continue;

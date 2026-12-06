@@ -10,12 +10,16 @@ import rikka.shizuku.Shizuku;
 
 final class AccessController {
     interface Result {void show(String s);}
+    interface Task {String run(IGameAccess api,int user)throws Exception;}
+    private Task task;
+    private Result taskResult;
     private final Activity activity;
     private final Result output;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final Shizuku.UserServiceArgs args;
     private boolean closed=false,bound=false,busy=false,write=false,scanObb=false;
     private int generation=0;
+    private boolean connected=false;
     private final Shizuku.OnRequestPermissionResultListener permission=(code,grant)->{
         if(code!=310||closed||!busy)return;
         if(grant==PackageManager.PERMISSION_GRANTED)bind();
@@ -32,9 +36,11 @@ final class AccessController {
             final boolean doScanObb=scanObb;
             final int user=Process.myUid()/100000;
             final IGameAccess api=IGameAccess.Stub.asInterface(binder);
+            final Task custom=task;
+            connected=true;
             new Thread(()->{
                 String result;
-                try{result=doScanObb?api.scanObb(user):api.diagnose(user,doWrite);}
+                try{result=custom!=null?custom.run(api,user):doScanObb?api.scanObb(user):api.diagnose(user,doWrite);}
                 catch(Exception e){result="Diagnóstico Shizuku fallido: "+e;}
                 final String msg=result;
                 handler.post(()->{if(!closed&&busy&&token==generation)finish(msg);});
@@ -45,7 +51,7 @@ final class AccessController {
     AccessController(Activity a,Result o){
         activity=a;output=o;
         args=new Shizuku.UserServiceArgs(new ComponentName(a,GameAccessService.class))
-            .daemon(false).processNameSuffix("game_access").tag("sa_game_access").version(6);
+            .daemon(false).processNameSuffix("game_access").tag("sa_game_access").version(7);
         Shizuku.addRequestPermissionResultListener(permission);
         Shizuku.addBinderDeadListener(dead);
     }
@@ -57,12 +63,16 @@ final class AccessController {
             return "Shizuku: autorizado · UID "+Shizuku.getUid();
         }catch(Exception e){return "Shizuku: "+e.getClass().getSimpleName();}
     }
+    void execute(Task work,Result callback){
+        if(closed||busy){callback.show("Shizuku ocupado o cerrado.");return;}
+        task=work;taskResult=callback;startInternal(false,false);
+    }
     void scanObb(){ startInternal(false,true); }
     void start(boolean doWrite){ startInternal(doWrite,false); }
     private void startInternal(boolean doWrite,boolean doScanObb){
         if(closed)return;
         if(busy){output.show("Ya hay un diagnóstico en curso.");return;}
-        busy=true;write=doWrite;scanObb=doScanObb;generation++;
+        busy=true;connected=false;write=doWrite;scanObb=doScanObb;generation++;
         try{
             if(!Shizuku.pingBinder()){finish("Inicia Shizuku y vuelve a intentarlo. Android "+Build.VERSION.RELEASE);return;}
             if(Shizuku.isPreV11()){finish("Actualiza Shizuku.");return;}
@@ -76,7 +86,7 @@ final class AccessController {
             bound=true;
             Shizuku.bindUserService(args,conn);
             final int token=generation;
-            handler.postDelayed(()->{if(!closed&&busy&&generation==token)finish("Diagnóstico sin respuesta. Revisa Shizuku.");},45000);
+            handler.postDelayed(()->{if(!closed&&busy&&!connected&&generation==token)finish("Conexión sin respuesta. Revisa Shizuku.");},45000);
         }catch(Exception e){finish("No se pudo iniciar el servicio: "+e);}
     }
     private void unbind(){
@@ -86,7 +96,7 @@ final class AccessController {
         }
     }
     private void finish(String msg){
-        busy=false;generation++;unbind();if(!closed)output.show(msg);
+        busy=false;connected=false;generation++;unbind();Result callback=taskResult;task=null;taskResult=null;if(!closed){if(callback!=null)callback.show(msg);else output.show(msg);}
     }
     void close(){
         closed=true;busy=false;generation++;unbind();

@@ -72,13 +72,19 @@ final class ModPackInstaller {
         File stage=createStageDirectory(cacheRoot);
         boolean success=false;
         try{
+            OperationProgress.report("Analizando ZIP",0,0);
             List<ModPackInstallPlan.ArchiveEntry> entries=scanZip(source);
             ModPackInstallPlan.Result plan=ModPackInstallPlan.build(entries,selectedModules,obbInventory);
+            OperationProgress.report("Extrayendo archivos ZIP",0,0);
             List<StagedItem> staged=extractZip(source,plan,stage);
+            OperationProgress.report("Comprobando referencias de texturas",0,0);
             TextureReferenceResolver.Result textureResolution=TextureReferenceResolver.resolve(staged,assets,stage);
             staged=omitDffsWithUnresolvedTextures(staged,textureResolution);
+            OperationProgress.report("Reconstruyendo modelos IMG",0,0);
             staged=patchImgResources(staged,stage,assets);
+            OperationProgress.report("Convirtiendo texturas TEXDB",0,0);
             staged=patchTexdbResources(staged,stage,assets,textureResolution);
+            OperationProgress.report("Validando archivos preparados",0,0);
             validateStaged(staged);
             success=true;
             return new Prepared(plan,stage,staged,textureResolution.summary());
@@ -132,6 +138,7 @@ final class ModPackInstaller {
             int index=0;
             long actualTotal=0;
             for(ModPackInstallPlan.InstallItem item:plan.files){
+                OperationProgress.report("Extrayendo RAR · archivos",index,plan.files.size());
                 FileHeader header=byPath.get(item.archivePath.toLowerCase(Locale.ROOT));
                 if(header==null)throw new IOException("No se encontró una entrada RAR del plan: "+item.archivePath);
                 File destination=new File(stage,String.format(Locale.ROOT,"%05d.bin",index++));
@@ -146,10 +153,14 @@ final class ModPackInstaller {
                 if(actualTotal>MAX_TOTAL_BYTES)throw new IOException("El RAR supera 512 MiB extraídos.");
                 staged.add(new StagedItem(item,destination));
             }
+            OperationProgress.report("Comprobando referencias de texturas",0,0);
             TextureReferenceResolver.Result textureResolution=TextureReferenceResolver.resolve(staged,assets,stage);
             staged=omitDffsWithUnresolvedTextures(staged,textureResolution);
+            OperationProgress.report("Reconstruyendo modelos IMG",0,0);
             staged=patchImgResources(staged,stage,assets);
+            OperationProgress.report("Convirtiendo texturas TEXDB",0,0);
             staged=patchTexdbResources(staged,stage,assets,textureResolution);
+            OperationProgress.report("Validando archivos preparados",0,0);
             validateStaged(staged);
             success=true;
             return new Prepared(plan,stage,staged,textureResolution.summary());
@@ -326,7 +337,10 @@ final class ModPackInstaller {
         List<InstalledFile> applied=new ArrayList<>();
         int backups=0;
         try{
+            long doneBytes=0,totalBytes=0;
+            for(StagedItem item:prepared.staged)totalBytes=Math.addExact(totalBytes,item.item.size);
             for(StagedItem staged:prepared.staged){
+                OperationProgress.report("Instalando y verificando · bytes",doneBytes,totalBytes);
                 Path relative=Paths.get(staged.item.targetPath);
                 if(relative.isAbsolute()||relative.getNameCount()==0||relative.normalize().startsWith(".."))
                     throw new IOException("Destino relativo no seguro: "+staged.item.targetPath);
@@ -349,14 +363,16 @@ final class ModPackInstaller {
                     backupRelative=staged.item.targetPath;backups++;
                 }
 
+                String hash=sha256(staged.stagedFile.toPath());
                 Path temporary=parent.resolve(".samodmanager-"+UUID.randomUUID()+".tmp");
                 try{
                     Files.copy(staged.stagedFile.toPath(),temporary,StandardCopyOption.REPLACE_EXISTING);
-                    if(Files.size(temporary)!=staged.item.size)throw new IOException("La copia temporal quedó incompleta: "+relative);
+                    if(Files.size(temporary)!=staged.item.size||!hash.equals(sha256(temporary)))throw new IOException("La copia temporal no se verificó: "+relative);
                     moveReplace(temporary,target);
                 }finally{Files.deleteIfExists(temporary);}
-                String hash=sha256(target);
                 applied.add(new InstalledFile(staged.item.targetPath,backupRelative,hash,staged.item.size));
+                doneBytes+=staged.item.size;
+                OperationProgress.report("Instalando y verificando · bytes",doneBytes,totalBytes);
             }
             return new InstallResult(root,backupDirectory,applied,backups);
         }catch(Exception failure){
@@ -377,7 +393,9 @@ final class ModPackInstaller {
         int restored=0,removed=0;
         List<InstalledFile> reverse=new ArrayList<>(files);
         Collections.reverse(reverse);
+        int processed=0;
         for(InstalledFile item:reverse){
+            OperationProgress.report("Revirtiendo archivos",processed++,reverse.size());
             Path relative=Paths.get(item.targetRelative);
             Path target=root.resolve(relative).normalize();
             if(!target.startsWith(root))throw new IOException("Manifiesto contiene una ruta fuera del destino.");

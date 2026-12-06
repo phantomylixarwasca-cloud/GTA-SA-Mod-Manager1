@@ -35,6 +35,71 @@ public class MainActivity extends Activity {
     private Button importButton;
     private File pendingSaveExport;
     private JSONArray mods = new JSONArray();
+
+    private ProgressWindow activeProgress;
+    private final class ProgressWindow {
+        final AlertDialog dialog;
+        final ProgressBar bar;
+        final TextView phase,details;
+        final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
+        final long start=android.os.SystemClock.elapsedRealtime();
+        long phaseStart=start,done=0,total=0;
+        String current="";
+        boolean closed=false;
+        final Runnable tick=new Runnable(){public void run(){if(!closed){render();handler.postDelayed(this,1000);}}};
+        ProgressWindow(String title){
+            LinearLayout layout=new LinearLayout(MainActivity.this);layout.setOrientation(1);layout.setPadding(dp(24),dp(14),dp(24),dp(20));
+            phase=text(title,16,Color.WHITE);details=text("Calculando tiempo…",14,MUTED);
+            bar=new ProgressBar(MainActivity.this,null,android.R.attr.progressBarStyleHorizontal);
+            bar.setMax(1000);bar.setIndeterminate(true);
+            add(layout,phase);add(layout,bar);add(layout,details);
+            dialog=new AlertDialog.Builder(MainActivity.this).setTitle(title).setView(layout).setCancelable(false).create();
+            dialog.show();handler.post(tick);
+        }
+        void update(String label,long completed,long maximum){
+            handler.post(()->{
+                if(closed)return;
+                if(!current.equals(label)||total!=maximum||completed<done){
+                    current=label;phaseStart=android.os.SystemClock.elapsedRealtime();
+                }
+                done=Math.max(0,completed);total=Math.max(0,maximum);render();
+            });
+        }
+        String duration(long millis){
+            long seconds=Math.max(0,millis/1000);
+            return String.format(Locale.ROOT,"%02d:%02d",seconds/60,seconds%60);
+        }
+        void render(){
+            long now=android.os.SystemClock.elapsedRealtime(),elapsed=now-start,phaseElapsed=now-phaseStart;
+            phase.setText(current.isEmpty()?"Iniciando…":current);
+            if(total>0){
+                double fraction=Math.min(1.0,(double)done/total);
+                bar.setIndeterminate(false);bar.setProgress((int)(fraction*1000));
+                String eta=done>0&&phaseElapsed>=2000?duration((long)(phaseElapsed*(1.0-fraction)/fraction)):"calculando…";
+                details.setText(String.format(Locale.ROOT,"Fase: %.0f%% · transcurrido %s\nRestante de esta fase: %s",fraction*100,duration(elapsed),eta));
+            }else{
+                bar.setIndeterminate(true);
+                details.setText("Transcurrido: "+duration(elapsed)+"\nRestante: calculando (fase sin tamaño conocido)");
+            }
+        }
+        void close(){if(closed)return;closed=true;handler.removeCallbacksAndMessages(null);dialog.dismiss();}
+    }
+    private ProgressWindow beginProgress(String title){
+        if(isFinishing()||isDestroyed())return null;
+        if(activeProgress!=null){toast("Ya hay una operación en curso.");return null;}
+        activeProgress=new ProgressWindow(title);return activeProgress;
+    }
+    private void endProgress(ProgressWindow window){
+        if(window==null)return;window.close();if(activeProgress==window)activeProgress=null;
+    }
+    private void runBusy(String label,Runnable work){
+        ProgressWindow window=beginProgress(label);if(window==null)return;
+        new Thread(()->{
+            OperationProgress.attach(window::update);
+            try{work.run();}finally{OperationProgress.clear();runOnUiThread(()->endProgress(window));}
+        },"samm-operation").start();
+    }
+
     private int dp(float n) { return (int)(n * getResources().getDisplayMetrics().density + .5f); }
     private GradientDrawable rounded(int color) {
         GradientDrawable d = new GradientDrawable(); d.setColor(color); d.setCornerRadius(dp(16)); return d;
@@ -121,6 +186,7 @@ public class MainActivity extends Activity {
         add(fallback,title("Respaldo opcional",17));
         add(fallback,text("Shizuku queda como alternativa manual si el acceso directo no puede leer o escribir una ruta concreta. No es necesario para el uso habitual de Android_unprotected.",13,MUTED));
         add(fallback,button("Diagnóstico con Shizuku (opcional)",()->getAccessController().start(false)));
+        add(fallback,button("Comprobar Mod Loader 2.11 con Shizuku",()->probeStandardLoader()));
         add(fallback,button("Analizar OBB con Shizuku (opcional)",()->getAccessController().scanObb()));
         add(p,fallback);
         return p;
@@ -150,13 +216,13 @@ public class MainActivity extends Activity {
         }
     }
     private void runDirectDiagnostic(boolean write){
-        new Thread(()->{
+        runBusy("Diagnosticando almacenamiento",()->{
             String report=StorageProbe.diagnose(android.os.Process.myUid()/100000,write,"Acceso directo de SA Mod Manager");
             runOnUiThread(()->{if(!isDestroyed()&&!isFinishing())showAccessReport(report);});
-        },"direct-storage-diagnostic").start();
+        });
     }
     private void runDirectObbScan(){
-        new Thread(()->{
+        runBusy("Analizando recursos del juego",()->{
             String result;
             try{result=gameAssets().report();}catch(Exception e){result="No se pudo identificar la base del juego.\n"+e.getMessage()+"\n"+packageAssetReport();}
             final String report=result;
@@ -166,15 +232,15 @@ public class MainActivity extends Activity {
                     refreshAccess();
                 }
             });
-        },"direct-obb-scan").start();
+        });
     }
     private void runModLoaderProbe(){
-        new Thread(()->{
+        runBusy("Buscando Mod Loader",()->{
             int userId=android.os.Process.myUid()/100000;
             String report=ModLoaderProbe.inspect(Paths.get("/storage/emulated/"+userId+"/Android_unprotected/data/"+GAME))+
                 "\n"+ModLoaderProbe.inspect(Paths.get("/storage/emulated/"+userId+"/Android/data/"+GAME));
             runOnUiThread(()->{if(!isDestroyed()&&!isFinishing())showAccessReport(report);});
-        },"direct-modloader-probe").start();
+        });
     }
     private Path gameDataRoot(){
         int userId=android.os.Process.myUid()/100000;
@@ -184,13 +250,13 @@ public class MainActivity extends Activity {
     }
     private File saveBackupDirectory(){return new File(getFilesDir(),"save_backups");}
     private void runSaveGameProbe(){
-        new Thread(()->{
+        runBusy("Buscando partidas",()->{
             String report=SaveGameProbe.inspect(gameDataRoot());
             runOnUiThread(()->{if(!isDestroyed()&&!isFinishing())showAccessReport(report);});
-        },"direct-savegame-probe").start();
+        });
     }
     private void chooseSaveToExport(){
-        new Thread(()->{
+        runBusy("Buscando partidas para exportar",()->{
             try{
                 List<SaveGameManager.SaveEntry> entries=SaveGameManager.find(gameDataRoot());
                 runOnUiThread(()->{
@@ -203,7 +269,7 @@ public class MainActivity extends Activity {
                         .setItems(labels,(d,which)->launchSaveExport(entries.get(which).path.toFile())).show();
                 });
             }catch(Exception e){runOnUiThread(()->toast("No se pudo listar las partidas: "+e.getMessage()));}
-        },"list-saves-for-export").start();
+        });
     }
     private void launchSaveExport(File source){
         if(source==null||!source.isFile()){toast("La partida ya no está disponible.");return;}
@@ -215,7 +281,7 @@ public class MainActivity extends Activity {
         catch(Exception e){pendingSaveExport=null;toast("No se pudo abrir el selector de destino.");}
     }
     private void exportSave(Uri destination,File source){
-        new Thread(()->{
+        runBusy("Exportando partida",()->{
             String result;
             try(OutputStream output=getContentResolver().openOutputStream(destination)){
                 if(output==null)throw new IOException("No se pudo abrir el destino elegido.");
@@ -224,7 +290,7 @@ public class MainActivity extends Activity {
             }catch(Exception e){result="No se pudo exportar la partida: "+e.getMessage();}
             final String message=result;
             runOnUiThread(()->showSaveOperationResult("Exportación de partida",message));
-        },"export-save-game").start();
+        });
     }
     private void openSaveImportPicker(){
         Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -248,7 +314,7 @@ public class MainActivity extends Activity {
             .setPositiveButton("Importar",(d,w)->performSaveImport(source,saveName)).show();
     }
     private void performSaveImport(Uri source,String saveName){
-        new Thread(()->{
+        runBusy("Importando partida",()->{
             String result;
             try(InputStream input=getContentResolver().openInputStream(source)){
                 if(input==null)throw new IOException("No se pudo abrir el archivo seleccionado.");
@@ -260,10 +326,10 @@ public class MainActivity extends Activity {
             }catch(Exception e){result="No se pudo importar la partida: "+e.getMessage();}
             final String message=result;
             runOnUiThread(()->showSaveOperationResult("Importación de partida",message));
-        },"import-save-game").start();
+        });
     }
     private void confirmBackupSaves(){
-        new Thread(()->{
+        runBusy("Buscando partidas para respaldar",()->{
             try{
                 List<SaveGameManager.SaveEntry> entries=SaveGameManager.find(gameDataRoot());
                 runOnUiThread(()->{
@@ -275,10 +341,10 @@ public class MainActivity extends Activity {
                         .setPositiveButton("Crear copias",(d,w)->createLocalBackups(entries)).show();
                 });
             }catch(Exception e){runOnUiThread(()->toast("No se pudieron buscar partidas: "+e.getMessage()));}
-        },"prepare-save-backup").start();
+        });
     }
     private void createLocalBackups(List<SaveGameManager.SaveEntry> entries){
-        new Thread(()->{
+        runBusy("Creando copias de seguridad",()->{
             SaveGameManager.BackupBatch batch=SaveGameManager.backupAll(entries,saveBackupDirectory());
             StringBuilder report=new StringBuilder("Copias creadas: "+batch.backups.size()+" de "+entries.size()+".");
             for(File backup:batch.backups)report.append("\n• ").append(backup.getName());
@@ -289,10 +355,10 @@ public class MainActivity extends Activity {
             report.append("\n\nUbicación privada: ").append(saveBackupDirectory().getAbsolutePath());
             final String message=report.toString();
             runOnUiThread(()->showSaveOperationResult("Copia de seguridad",message));
-        },"create-save-backups").start();
+        });
     }
     private void chooseLocalBackupToRestore(){
-        new Thread(()->{
+        runBusy("Buscando copias",()->{
             try{
                 List<File> backups=SaveGameManager.listBackups(saveBackupDirectory());
                 runOnUiThread(()->{
@@ -304,7 +370,7 @@ public class MainActivity extends Activity {
                         .setItems(labels,(d,which)->confirmLocalBackupRestore(backups.get(which))).show();
                 });
             }catch(Exception e){runOnUiThread(()->toast("No se pudieron listar las copias: "+e.getMessage()));}
-        },"list-save-backups").start();
+        });
     }
     private void confirmLocalBackupRestore(File backup){
         new AlertDialog.Builder(this).setTitle("Restaurar copia local")
@@ -313,7 +379,7 @@ public class MainActivity extends Activity {
             .setPositiveButton("Restaurar",(d,w)->performLocalBackupRestore(backup)).show();
     }
     private void performLocalBackupRestore(File backup){
-        new Thread(()->{
+        runBusy("Restaurando partida",()->{
             String result;
             try{
                 SaveGameManager.RestoreResult restored=SaveGameManager.restoreBackup(backup,gameDataRoot(),saveBackupDirectory());
@@ -322,7 +388,7 @@ public class MainActivity extends Activity {
             }catch(Exception e){result="No se pudo restaurar la copia: "+e.getMessage();}
             final String message=result;
             runOnUiThread(()->showSaveOperationResult("Restauración de copia",message));
-        },"restore-save-backup").start();
+        });
     }
     private void showSaveOperationResult(String titleText,String message){
         if(isFinishing()||isDestroyed())return;
@@ -510,7 +576,7 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Diagnóstico de acceso").setMessage(report)
             .setNeutralButton("Copiar diagnóstico",(d,w)->copyToClipboard("Diagnóstico SA Mod Manager",report)).setPositiveButton("Cerrar",null).show();
     }
-    @Override protected void onDestroy(){if(access!=null)access.close();super.onDestroy();}
+    @Override protected void onDestroy(){if(activeProgress!=null)endProgress(activeProgress);if(access!=null)access.close();super.onDestroy();}
     private String appVersion() {
         try {
             PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
@@ -552,7 +618,7 @@ public class MainActivity extends Activity {
         if(sourceText.isEmpty()){toast("Vuelve a importar el archivo: no hay una ruta de origen guardada.");return;}
         toast("Actualizando análisis contra los recursos del juego...");
         Uri source=Uri.parse(sourceText);
-        new Thread(()->{
+        runBusy("Actualizando análisis",()->{
             try{
                 JSONObject updated=inspect(source);
                 runOnUiThread(()->{
@@ -587,7 +653,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(()->showSaveOperationResult("Actualizar análisis OBB",
                     "No se pudo actualizar el análisis. No se modificó GTA SA.\n\n"+message));
             }
-        },"refresh-modpack-analysis").start();
+        });
     }
 
     private Set<String> selectedModuleIds(JSONObject mod){
@@ -664,37 +730,98 @@ public class MainActivity extends Activity {
         throw new IOException("No se encontró gta3.img en OBB ni APK instalados.\n"+packageAssetReport());
     }
 
+    private void probeStandardLoader(){
+        ProgressWindow window=beginProgress("Comprobando Mod Loader");
+        if(window==null)return;
+        window.update("Conectando a Shizuku",0,0);
+        getAccessController().execute((api,user)->api.loaderStatus(user),message->{
+            endProgress(window);showAccessReport(message);
+        });
+    }
+
     private void chooseModPackDestination(JSONObject mod,ModPackInstaller.Prepared prepared,GameAssetSource assets){
         if(!assets.apkBased){
             showModPackInstallConfirmation(mod,prepared,cleoFileSwapRoot(),true,assets.label);
             return;
         }
-        int userId=android.os.Process.myUid()/100000;
-        List<Path> paths=new ArrayList<>();
-        List<String> labels=new ArrayList<>();
-        for(String name:new String[]{"Android","Android_unprotected"}){
-            Path target=Paths.get("/storage/emulated/"+userId+"/"+name+"/data/"+GAME+"/files");
-            if(java.nio.file.Files.isDirectory(target,java.nio.file.LinkOption.NOFOLLOW_LINKS)){
-                paths.add(target);labels.add(name+"/data/.../files (solo gráficos)");
-            }
-        }
-        paths.add(cleoFileSwapRoot());labels.add("CLEO file-swap (solo si está confirmado)");
-        new AlertDialog.Builder(this).setTitle("GTA SA sin OBB · elegir destino")
-            .setItems(labels.toArray(new String[0]),(d,which)->{
-                boolean legacy=which==paths.size()-1;
-                ModPackInstaller.Prepared selected=prepared;
-                if(!legacy){
-                    List<ModPackInstaller.StagedItem> graphics=new ArrayList<>();
-                    for(ModPackInstaller.StagedItem item:prepared.staged){
-                        String rel=item.item.targetPath.toLowerCase(Locale.ROOT);
-                        if(rel.startsWith("texdb/")||rel.startsWith("anim/"))graphics.add(item);
-                    }
-                    selected=new ModPackInstaller.Prepared(prepared.plan,prepared.stageDirectory,graphics,prepared.textureAuditSummary+
-                        "\nModo externo: "+(prepared.staged.size()-graphics.size())+" archivos no gráficos excluidos (scripts CLEO no verificados).");
+        new AlertDialog.Builder(this).setTitle("GTA SA 2.11 · destino real")
+            .setItems(new String[]{"Android/data/.../files · Shizuku + Mod Loader (gráficos)",
+                "CLEO file-swap (solo si está confirmado)"},(d,which)->{
+                if(which==1){showModPackInstallConfirmation(mod,prepared,cleoFileSwapRoot(),true,assets.label);return;}
+                List<ModPackInstaller.StagedItem> graphics=new ArrayList<>();
+                for(ModPackInstaller.StagedItem item:prepared.staged){
+                    String rel=item.item.targetPath.toLowerCase(Locale.ROOT);
+                    if(rel.startsWith("texdb/")||rel.startsWith("anim/"))graphics.add(item);
                 }
-                showModPackInstallConfirmation(mod,selected,paths.get(which),legacy,assets.label);
+                if(graphics.isEmpty()){prepared.cleanup();toast("No hay recursos gráficos compatibles.");return;}
+                new AlertDialog.Builder(this).setTitle("Confirmar Mod Loader + Shizuku")
+                    .setMessage("Destino: Android/data/com.rockstargames.gtasa/files/\n"+
+                        "Archivos gráficos: "+graphics.size()+"\n"+
+                        "Scripts y otros archivos excluidos: "+(prepared.staged.size()-graphics.size())+
+                        "\n\n"+prepared.textureAuditSummary+
+                        "\n\nRequiere Mod Loader para GTA SA 2.11 instalado y ejecutado (menú Mod Loader visible en el juego). "+
+                        "Shizuku comprobará su carpeta y registro antes de modificar archivos. "+
+                        "Cierra GTA SA. Se respaldarán los recursos externos existentes; el APK no se modificará.")
+                    .setNegativeButton("Cancelar",(a,b)->prepared.cleanup())
+                    .setOnCancelListener(a->prepared.cleanup())
+                    .setPositiveButton("Confirmo cargador e instalar",(a,b)->installStandardGraphics(mod,prepared,graphics)).show();
             }).setNegativeButton("Cancelar",(d,w)->prepared.cleanup())
             .setOnCancelListener(d->prepared.cleanup()).show();
+    }
+
+    private void installStandardGraphics(JSONObject mod,ModPackInstaller.Prepared prepared,List<ModPackInstaller.StagedItem> graphics){
+        ProgressWindow window=beginProgress("Instalando gráficos con Shizuku");
+        if(window==null){prepared.cleanup();return;}
+        window.update("Conectando y comprobando cargador",0,0);
+        getAccessController().execute((api,user)->{
+            android.os.ParcelFileDescriptor[] pipe=android.os.ParcelFileDescriptor.createPipe();
+            java.util.concurrent.atomic.AtomicReference<Exception> sendError=new java.util.concurrent.atomic.AtomicReference<>();
+            long size=0;
+            for(ModPackInstaller.StagedItem item:graphics)size=Math.addExact(size,item.item.size);
+            final long total=size;
+            Thread sender=new Thread(()->{
+                try(DataOutputStream out=new DataOutputStream(new BufferedOutputStream(new android.os.ParcelFileDescriptor.AutoCloseOutputStream(pipe[1])))){
+                    out.writeInt(graphics.size());
+                    long copied=0,lastUpdate=0;
+                    byte[] buffer=new byte[262144];
+                    for(ModPackInstaller.StagedItem item:graphics){
+                        out.writeUTF(item.item.targetPath.toLowerCase(Locale.ROOT));out.writeLong(item.item.size);
+                        try(InputStream in=new BufferedInputStream(new FileInputStream(item.stagedFile))){
+                            int n;while((n=in.read(buffer))!=-1){
+                                out.write(buffer,0,n);copied+=n;
+                                long now=android.os.SystemClock.elapsedRealtime();
+                                if(now-lastUpdate>=350){window.update("Transfiriendo archivos gráficos · bytes",copied,total);lastUpdate=now;}
+                            }
+                        }
+                    }
+                    if(copied!=total)throw new IOException("Tamaño de transferencia incorrecto.");
+                    out.flush();
+                    window.update("Aplicando copias y verificando en Android/data",0,0);
+                }catch(Exception e){sendError.set(e);}
+            },"samm-shizuku-transfer");
+            sender.start();
+            String reply;
+            try{reply=api.installGraphics(user,pipe[0]);}
+            finally{try{pipe[0].close();}catch(IOException ignored){}sender.join();}
+            if(sendError.get()!=null){
+                try{if(new JSONObject(reply).has("error"))return reply;}catch(JSONException ignored){}
+                throw sendError.get();
+            }
+            return reply;
+        },reply->{
+            endProgress(window);prepared.cleanup();
+            try{
+                JSONObject record=new JSONObject(reply);
+                if(record.has("error"))throw new IOException(record.getString("error"));
+                mod.put("lastInstall",record);
+                mod.put("planStatus","Gráficos instalados por Shizuku · reinicia GTA SA");
+                save();refresh();
+                showSaveOperationResult("Instalación completada","Archivos instalados: "+record.getJSONArray("files").length()+
+                    "\nRespaldos: "+record.optInt("backupCount")+"\nDestino: "+record.getString("targetRoot")+
+                    "\nRegistro de recuperación: "+record.getString("backupDirectory")+
+                    "\n\nReinicia GTA SA y comprueba los gráficos. CLEO no se instaló.");
+            }catch(Exception e){showSaveOperationResult("Instalación no confirmada",reply);}
+        });
     }
 
     private void prepareModPackInstall(JSONObject mod){
@@ -704,13 +831,15 @@ public class MainActivity extends Activity {
         if(selected.isEmpty()){toast("No hay módulos seleccionados. Abre el plan y selecciona al menos uno.");return;}
         Uri source=Uri.parse(sourceText);
         toast("Preparando instalación segura del GTA SA Modpack...");
-        new Thread(()->{
+        runBusy("Preparando módulos compatibles",()->{
             File rar=null;
             try{
                 ArchiveFormat.Kind kind=ArchiveFormat.fromName(name(source));
                 ModPackInstaller.Prepared prepared;
                 File stageRoot=new File(getCacheDir(),"modpack-install-stage");
+                OperationProgress.report("Localizando recursos originales",0,0);
                 GameAssetSource assets=gameAssets();
+                OperationProgress.report("Leyendo inventario IMG",0,0);
                 Set<String> inventory=ensureGameInventory(assets);
                 if(kind==ArchiveFormat.Kind.ZIP){
                     prepared=ModPackInstaller.prepareZip(
@@ -732,7 +861,7 @@ public class MainActivity extends Activity {
             }finally{
                 if(rar!=null)rar.delete();
             }
-        },"prepare-modpack-install").start();
+        });
     }
 
     private void showModPackInstallConfirmation(JSONObject mod,ModPackInstaller.Prepared prepared,Path target,boolean legacy,String origin){
@@ -799,7 +928,7 @@ public class MainActivity extends Activity {
             prepared.cleanup();toast("La carpeta files/ seleccionada ya no existe.");return;
         }
         File backup=new File(getFilesDir(),"mod_install_backups/"+System.currentTimeMillis());
-        new Thread(()->{
+        runBusy("Instalando módulos",()->{
             try{
                 ModPackInstaller.InstallResult result=ModPackInstaller.install(prepared,target,backup);
                 JSONObject record=new JSONObject();
@@ -833,12 +962,17 @@ public class MainActivity extends Activity {
                 String detail=e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();
                 runOnUiThread(()->showSaveOperationResult("Instalación cancelada","No se pudo completar la instalación. Se intentó revertir cualquier archivo ya aplicado.\n\n"+detail));
             }
-        },"install-modpack-files").start();
+        });
     }
 
     private void confirmModPackRollback(JSONObject mod){
         JSONObject record=mod.optJSONObject("lastInstall");
         if(record==null){toast("No hay una instalación que revertir.");return;}
+        if(record.optBoolean("remote",false)){
+            new AlertDialog.Builder(this).setTitle("Revertir con Shizuku")
+                .setMessage("Cierra GTA SA. Se restaurarán las copias anteriores y se conservarán los archivos modificados posteriormente.")
+                .setNegativeButton("Cancelar",null).setPositiveButton("Revertir",(d,w)->rollbackStandardGraphics(mod,record)).show();return;
+        }
         String root=record.optString("targetRoot","");
         String backup=record.optString("backupDirectory","");
         JSONArray files=record.optJSONArray("files");
@@ -850,9 +984,25 @@ public class MainActivity extends Activity {
             .setPositiveButton("Revertir",(d,w)->performModPackRollback(mod,root,backup,files)).show();
     }
 
+    private void rollbackStandardGraphics(JSONObject mod,JSONObject record){
+        ProgressWindow window=beginProgress("Revirtiendo con Shizuku");if(window==null)return;
+        window.update("Restaurando y verificando archivos externos",0,0);
+        getAccessController().execute((api,user)->api.rollbackGraphics(user,record.optString("token")),reply->{
+            endProgress(window);
+            try{
+                JSONObject result=new JSONObject(reply);
+                if(result.has("error"))throw new IOException(result.getString("error"));
+                JSONArray conflicts=result.getJSONArray("conflicts");
+                if(conflicts.length()==0){mod.remove("lastInstall");mod.put("planStatus","Instalación revertida");save();refresh();}
+                showSaveOperationResult("Reversión","Restaurados: "+result.getInt("restored")+
+                    "\nEliminados: "+result.getInt("removed")+"\nConflictos conservados: "+conflicts);
+            }catch(Exception e){showSaveOperationResult("Reversión no confirmada",reply);}
+        });
+    }
+
     private void performModPackRollback(JSONObject mod,String rootText,String backupText,JSONArray files){
         if(files==null||rootText.isEmpty()||backupText.isEmpty()){toast("El registro de instalación está incompleto.");return;}
-        new Thread(()->{
+        runBusy("Revirtiendo instalación",()->{
             try{
                 List<ModPackInstaller.InstalledFile> installed=new ArrayList<>();
                 for(int i=0;i<files.length();i++){
@@ -896,7 +1046,7 @@ public class MainActivity extends Activity {
                 String detail=e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();
                 runOnUiThread(()->showSaveOperationResult("No se pudo revertir",detail));
             }
-        },"rollback-modpack-install").start();
+        });
     }
 
     private void save(){getPreferences(0).edit().putString("mods",mods.toString()).apply();}
@@ -924,7 +1074,7 @@ public class MainActivity extends Activity {
             if((grantFlags&Intent.FLAG_GRANT_READ_URI_PERMISSION)!=0)getContentResolver().takePersistableUriPermission(u,grantFlags);
         }catch(Exception ignored){}
         importButton.setEnabled(false);importButton.setText("Analizando ZIP / RAR...");
-        new Thread(()->{
+        runBusy("Analizando ZIP / RAR",()->{
             try{
                 JSONObject m=inspect(u);m.put("sourceUri",u.toString());
                 runOnUiThread(()->{
@@ -938,7 +1088,7 @@ public class MainActivity extends Activity {
                 importButton.setEnabled(true);importButton.setText("＋  Importar mod ZIP / RAR");
                 toast("No se pudo analizar: "+ex.getMessage());
             });}
-        }).start();
+        });
     }
     private JSONObject inspect(Uri u)throws Exception {
         String archiveName=name(u);
