@@ -516,7 +516,7 @@ final class ModPackInstaller {
         try{Files.move(source,target,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}
         catch(AtomicMoveNotSupportedException e){Files.move(source,target,StandardCopyOption.REPLACE_EXISTING);}
     }
-    private static String sha256(Path path)throws IOException{
+    static String sha256(Path path)throws IOException{
         try(InputStream in=Files.newInputStream(path)){
             MessageDigest digest=MessageDigest.getInstance("SHA-256");
             byte[] buffer=new byte[32768];int n;

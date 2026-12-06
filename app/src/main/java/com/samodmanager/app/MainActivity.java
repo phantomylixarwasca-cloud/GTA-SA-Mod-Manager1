@@ -1128,14 +1128,12 @@ public class MainActivity extends Activity {
         });
     }
     private void removeCleoTest(){
-        String token=getSharedPreferences("cleo_test",MODE_PRIVATE).getString("token","");
-        if(token.isEmpty()){toast("No hay una prueba CLEO registrada.");return;}
         new AlertDialog.Builder(this).setTitle("Retirar prueba CLEO")
-            .setMessage("Cierra completamente GTA SA. Solo se revertirá el plugin de prueba.")
+            .setMessage("Cierra completamente GTA SA. Shizuku buscará el registro real del plugin de prueba. Si no encuentra un registro inequívoco, conservará la biblioteca en cuarentena fuera de Mod Loader. No se tocarán otros mods ni partidas.")
             .setNegativeButton("Cancelar",null).setPositiveButton("Retirar",(d,w)->{
                 ProgressWindow window=beginProgress("Retirando prueba CLEO");
                 if(window==null)return;
-                getAccessController().execute((api,user)->api.rollbackGraphics(user,token,new IOperationProgress.Stub(){
+                getAccessController().execute((api,user)->api.rollbackGraphics(user,"cleo-test-recover",new IOperationProgress.Stub(){
                     @Override public void update(String phase,long done,long total){window.update(phase,done,total);}
                 }),result->{
                     endProgress(window);

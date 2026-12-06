@@ -164,6 +164,7 @@ public final class GameAccessService extends IGameAccess.Stub {
     @Override public synchronized String rollbackGraphics(int userId,String token,IOperationProgress progress){
         check(userId);
         try{
+            if("cleo-test-recover".equals(token))return recoverCleoTest(userId,progress);
             if(token==null||!token.matches("[0-9a-f-]{36}"))throw new IOException("Identificador de instalación inválido.");
             Path game=root(userId),transaction=game.resolve(".samm-backups").resolve(token);
             safeDirectory(game.resolve("files"));safeDirectory(transaction);
@@ -192,6 +193,55 @@ public final class GameAccessService extends IGameAccess.Stub {
             return new JSONObject().put("restored",result.restored).put("removed",result.removed)
                 .put("conflicts",new JSONArray(result.conflicts)).toString();
         }catch(Exception e){return error(e,null);}
+    }
+    // Scope recovery to the exact SAMM test plugin, regardless of local app preferences.
+    private String recoverCleoTest(int userId,IOperationProgress progress)throws Exception{
+        Path game=root(userId),files=game.resolve("files"),target=files.resolve(CleoTestPlugin.TARGET);
+        safeDirectory(files);
+        if(!Files.exists(target.getParent(),LinkOption.NOFOLLOW_LINKS))
+            return new JSONObject().put("restored",0).put("removed",0).put("conflicts",new JSONArray()).put("message","No hay plugin de prueba instalado.").toString();
+        safeDirectory(target.getParent());
+        if(!Files.exists(target,LinkOption.NOFOLLOW_LINKS))
+            return new JSONObject().put("restored",0).put("removed",0).put("conflicts",new JSONArray()).put("message","No hay plugin de prueba instalado.").toString();
+        if(!Files.isRegularFile(target,LinkOption.NOFOLLOW_LINKS)||Files.isSymbolicLink(target)||!CleoTestPlugin.isArm64(target.toFile()))
+            throw new IOException("El archivo de prueba no es una biblioteca ARM64 regular; se conserva.");
+        Path backups=game.resolve(".samm-backups");
+        if(!Files.exists(backups,LinkOption.NOFOLLOW_LINKS))Files.createDirectory(backups);
+        safeDirectory(backups);
+        long size=Files.size(target);String hash=ModPackInstaller.sha256(target);
+        List<String> matches=new ArrayList<>();
+        sendProgress(progress,"Buscando registro real de CLEO",0,0);
+        try(java.util.stream.Stream<Path> dirs=Files.list(backups)){
+            Iterator<Path> it=dirs.iterator();
+            while(it.hasNext()){
+                Path dir=it.next();String id=dir.getFileName().toString();
+                if(!id.matches("[0-9a-f-]{36}")||!Files.isDirectory(dir,LinkOption.NOFOLLOW_LINKS))continue;
+                Path manifest=dir.resolve("record.json");
+                try{
+                    safeDirectory(dir);
+                    if(!Files.isRegularFile(manifest,LinkOption.NOFOLLOW_LINKS)||Files.isSymbolicLink(manifest)||Files.size(manifest)>2097152)continue;
+                    JSONObject record=new JSONObject(new String(Files.readAllBytes(manifest),java.nio.charset.StandardCharsets.UTF_8));
+                    JSONArray entries=record.getJSONArray("files");
+                    if(entries.length()!=1||!id.equals(record.optString("token")))continue;
+                    JSONObject entry=entries.getJSONObject(0);
+                    if(CleoTestPlugin.TARGET.equals(entry.optString("targetRelative"))&&entry.isNull("backupRelative")&&
+                        entry.optLong("size",-1)==size&&hash.equals(entry.optString("sha256")))matches.add(id);
+                }catch(Exception ignored){/* Preserve unreadable or unrelated records. */}
+            }
+        }
+        if(matches.size()==1)return rollbackGraphics(userId,matches.get(0),progress);
+        // No reliable manifest: move the exact plugin outside the scanned mod folder, never delete it.
+        sendProgress(progress,"Conservando plugin en cuarentena",0,0);
+        Path quarantine=Files.createDirectory(backups.resolve("cleo-quarantine-"+UUID.randomUUID()));
+        Path saved=quarantine.resolve("libsamcleo_test.so");
+        if(!hash.equals(ModPackInstaller.sha256(target)))throw new IOException("El plugin cambió durante la recuperación; se conserva.");
+        try{Files.move(target,saved,StandardCopyOption.ATOMIC_MOVE);}
+        catch(AtomicMoveNotSupportedException e){Files.move(target,saved);}
+        if(!Files.isRegularFile(saved,LinkOption.NOFOLLOW_LINKS)||!hash.equals(ModPackInstaller.sha256(saved)))
+            throw new IOException("No se pudo verificar la cuarentena: "+saved);
+        return new JSONObject().put("restored",0).put("removed",1).put("conflicts",new JSONArray())
+            .put("message","Plugin desactivado sin borrar sus datos; registro original ausente o ambiguo.")
+            .put("quarantine",saved.toString()).put("sha256",hash).toString();
     }
     private static void sendProgress(IOperationProgress progress,String phase,long done,long total){
         if(progress!=null)try{progress.update(phase,done,total);}catch(android.os.RemoteException ignored){}
