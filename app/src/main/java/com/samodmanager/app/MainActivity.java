@@ -1064,8 +1064,9 @@ public class MainActivity extends Activity {
         return "Archivo comprimido";
     }
     private void confirmCleoTest(){
+        if(!getSharedPreferences("cleo_test",MODE_PRIVATE).getString("token","").isEmpty()){toast("Retira la prueba CLEO anterior antes de instalar la nueva.");return;}
         new AlertDialog.Builder(this).setTitle("Prueba experimental CLEO ARM64")
-            .setMessage("Cierra GTA SA y respalda tus partidas. Se instalará únicamente un plugin propio de prueba que ejecuta NOP y finalización de un script sintético una vez al abrir una partida. No ejecuta tus scripts CSA/CSI. Puede provocar un cierre si el motor no responde como se espera. Puedes retirar el plugin sin reinstalar GTA.")
+            .setMessage("Cierra GTA SA y respalda tus partidas. Se instalará únicamente un plugin propio de prueba que comprueba el opcode CLEO 0DD5 (plataforma Android) y el despacho del motor nativo con un script sintético. No ejecuta tus scripts CSA/CSI. Puede provocar un cierre si el motor no responde como se espera. Puedes retirar el plugin sin reinstalar GTA.")
             .setNegativeButton("Cancelar",null).setPositiveButton("Instalar prueba",(d,w)->{
                 runBusy("Verificando GTA y plugin CLEO",()->{
                     try{
