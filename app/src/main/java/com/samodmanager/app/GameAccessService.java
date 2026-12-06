@@ -50,7 +50,7 @@ public final class GameAccessService extends IGameAccess.Stub {
             name.matches("texdb/(gta3|gta_int|player|cutscene)\\.img")||
             name.matches("texdb/(gta3|gta_int|player|cutscene|txd)(/(gta3|gta_int|player|cutscene|txd))?\\.(txt|(dxt|etc|pvr)\\.(dat|toc|tmb))");
     }
-    @Override public synchronized String installGraphics(int userId,ParcelFileDescriptor descriptor){
+    @Override public synchronized String installGraphics(int userId,ParcelFileDescriptor descriptor,IOperationProgress progress){
         check(userId);
         Path transaction=null,stage=null;
         try(DataInputStream input=new DataInputStream(new BufferedInputStream(new ParcelFileDescriptor.AutoCloseInputStream(descriptor)))){
@@ -80,7 +80,9 @@ public final class GameAccessService extends IGameAccess.Stub {
             if(input.read()!=-1)throw new IOException("Datos adicionales en la transferencia.");
             ModPackInstaller.Prepared prepared=new ModPackInstaller.Prepared(null,stage.toFile(),items,"");
             File backup=transaction.resolve("originals").toFile();
-            ModPackInstaller.InstallResult result=ModPackInstaller.install(prepared,game.resolve("files"),backup);
+            ModPackInstaller.InstallResult result;
+            OperationProgress.attach((phase,done,total)->sendProgress(progress,phase,done,total));
+            try{result=ModPackInstaller.install(prepared,game.resolve("files"),backup);}finally{OperationProgress.clear();}
             JSONObject record=new JSONObject();
             record.put("remote",true).put("token",token).put("targetRoot",result.targetRoot.toString())
                 .put("backupDirectory",backup.toString()).put("installedAt",System.currentTimeMillis());
@@ -101,7 +103,7 @@ public final class GameAccessService extends IGameAccess.Stub {
         }catch(Exception e){return error(e,transaction);}
         finally{if(stage!=null)deleteStage(stage);}
     }
-    @Override public synchronized String rollbackGraphics(int userId,String token){
+    @Override public synchronized String rollbackGraphics(int userId,String token,IOperationProgress progress){
         check(userId);
         try{
             if(token==null||!token.matches("[0-9a-f-]{36}"))throw new IOException("Identificador de instalación inválido.");
@@ -118,10 +120,23 @@ public final class GameAccessService extends IGameAccess.Stub {
                 if(backup!=null&&!backup.equals(relative))throw new IOException("Copia inválida.");
                 entries.add(new ModPackInstaller.InstalledFile(relative,backup,f.getString("sha256"),f.getLong("size")));
             }
-            ModPackInstaller.RollbackResult result=ModPackInstaller.rollback(game.resolve("files"),transaction.resolve("originals").toFile(),entries);
+            ModPackInstaller.RollbackResult result;
+            OperationProgress.attach((phase,done,total)->sendProgress(progress,phase,done,total));
+            try{result=ModPackInstaller.rollback(game.resolve("files"),transaction.resolve("originals").toFile(),entries);}finally{OperationProgress.clear();}
+            JSONArray remaining=new JSONArray();
+            Set<String> conflicts=new HashSet<>();
+            for(String item:result.conflicts){int split=item.indexOf(" (");conflicts.add(split<0?item:item.substring(0,split));}
+            for(int j=0;j<files.length();j++){JSONObject f=files.getJSONObject(j);if(conflicts.contains(f.getString("targetRelative")))remaining.put(f);}
+            record.put("files",remaining);
+            Path temp=transaction.resolve("record-"+UUID.randomUUID()+".tmp");
+            Files.write(temp,record.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8),StandardOpenOption.CREATE_NEW);
+            try{Files.move(temp,manifest,StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE);}catch(AtomicMoveNotSupportedException e){Files.move(temp,manifest,StandardCopyOption.REPLACE_EXISTING);}finally{Files.deleteIfExists(temp);}
             return new JSONObject().put("restored",result.restored).put("removed",result.removed)
                 .put("conflicts",new JSONArray(result.conflicts)).toString();
         }catch(Exception e){return error(e,null);}
+    }
+    private static void sendProgress(IOperationProgress progress,String phase,long done,long total){
+        if(progress!=null)try{progress.update(phase,done,total);}catch(android.os.RemoteException ignored){}
     }
     private static String error(Exception e,Path transaction){
         try{return new JSONObject().put("error",String.valueOf(e.getMessage())+

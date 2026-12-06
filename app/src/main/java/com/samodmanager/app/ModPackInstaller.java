@@ -197,6 +197,7 @@ final class ModPackInstaller {
         }
         int index=0;
         for(Map.Entry<String,List<ImgV2Patcher.Replacement>> group:grouped.entrySet()){
+            OperationProgress.report("Reconstruyendo IMG",index,grouped.size());
             File patched=new File(stage,String.format(Locale.ROOT,"patched-img-%02d.img",index++));
             ImgV2Patcher.patchFromAssets(assets,group.getKey(),group.getValue(),patched);
             ModPackInstallPlan.InstallItem output=new ModPackInstallPlan.InstallItem(
@@ -270,7 +271,9 @@ final class ModPackInstaller {
         for(ModPackInstallPlan.InstallItem item:plan.files)wanted.put(item.archivePath.toLowerCase(Locale.ROOT),item);
         List<StagedItem> staged=new ArrayList<>();
         Set<String> done=new HashSet<>();
-        long total=0;int index=0;
+        long total=0;int index=0;long expected=0,lastUpdate=0;
+        for(ModPackInstallPlan.InstallItem item:plan.files)expected=Math.addExact(expected,item.size);
+        OperationProgress.report("Extrayendo ZIP · bytes",0,expected);
         try(InputStream raw=source.open()){
             if(raw==null)throw new IOException("No se pudo volver a abrir el ZIP.");
             try(ZipInputStream zip=new ZipInputStream(new BufferedInputStream(raw))){
@@ -291,6 +294,8 @@ final class ModPackInstaller {
                             if(copied>MAX_ENTRY_BYTES||total>MAX_TOTAL_BYTES)
                                 throw new IOException("El ZIP supera los límites de extracción.");
                             out.write(buffer,0,n);
+                            long now=System.nanoTime();
+                            if(now-lastUpdate>=350000000L){OperationProgress.report("Extrayendo ZIP · bytes",total,expected);lastUpdate=now;}
                         }
                     }
                     zip.closeEntry();
@@ -299,6 +304,7 @@ final class ModPackInstaller {
                 }
             }
         }
+        OperationProgress.report("Extrayendo ZIP · bytes",total,expected);
         if(done.size()!=plan.files.size())throw new IOException("No se pudieron extraer todas las entradas seleccionadas.");
         return staged;
     }

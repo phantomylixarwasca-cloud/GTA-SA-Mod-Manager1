@@ -185,9 +185,9 @@ public class MainActivity extends Activity {
         LinearLayout fallback=panel();
         add(fallback,title("Respaldo opcional",17));
         add(fallback,text("Shizuku queda como alternativa manual si el acceso directo no puede leer o escribir una ruta concreta. No es necesario para el uso habitual de Android_unprotected.",13,MUTED));
-        add(fallback,button("Diagnóstico con Shizuku (opcional)",()->getAccessController().start(false)));
+        add(fallback,button("Diagnóstico con Shizuku (opcional)",()->runShizukuDiagnostic(false)));
         add(fallback,button("Comprobar Mod Loader 2.11 con Shizuku",()->probeStandardLoader()));
-        add(fallback,button("Analizar OBB con Shizuku (opcional)",()->getAccessController().scanObb()));
+        add(fallback,button("Analizar OBB con Shizuku (opcional)",()->runShizukuDiagnostic(true)));
         add(p,fallback);
         return p;
     }
@@ -730,6 +730,11 @@ public class MainActivity extends Activity {
         throw new IOException("No se encontró gta3.img en OBB ni APK instalados.\n"+packageAssetReport());
     }
 
+    private void runShizukuDiagnostic(boolean obb){
+        ProgressWindow window=beginProgress(obb?"Analizando OBB con Shizuku":"Diagnosticando con Shizuku");if(window==null)return;
+        window.update("Conectando y leyendo recursos",0,0);
+        getAccessController().execute((api,user)->obb?api.scanObb(user):api.diagnose(user,false),message->{endProgress(window);showAccessReport(message);});
+    }
     private void probeStandardLoader(){
         ProgressWindow window=beginProgress("Comprobando Mod Loader");
         if(window==null)return;
@@ -801,7 +806,9 @@ public class MainActivity extends Activity {
             },"samm-shizuku-transfer");
             sender.start();
             String reply;
-            try{reply=api.installGraphics(user,pipe[0]);}
+            try{reply=api.installGraphics(user,pipe[0],new IOperationProgress.Stub(){
+                @Override public void update(String phase,long done,long total){window.update(phase,done,total);}
+            });}
             finally{try{pipe[0].close();}catch(IOException ignored){}sender.join();}
             if(sendError.get()!=null){
                 try{if(new JSONObject(reply).has("error"))return reply;}catch(JSONException ignored){}
@@ -987,7 +994,9 @@ public class MainActivity extends Activity {
     private void rollbackStandardGraphics(JSONObject mod,JSONObject record){
         ProgressWindow window=beginProgress("Revirtiendo con Shizuku");if(window==null)return;
         window.update("Restaurando y verificando archivos externos",0,0);
-        getAccessController().execute((api,user)->api.rollbackGraphics(user,record.optString("token")),reply->{
+        getAccessController().execute((api,user)->api.rollbackGraphics(user,record.optString("token"),new IOperationProgress.Stub(){
+            @Override public void update(String phase,long done,long total){window.update(phase,done,total);}
+        }),reply->{
             endProgress(window);
             try{
                 JSONObject result=new JSONObject(reply);
