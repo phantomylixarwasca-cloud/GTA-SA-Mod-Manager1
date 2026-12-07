@@ -1140,7 +1140,7 @@ public class MainActivity extends Activity {
                 StringBuilder report=new StringBuilder("Archivos originales: ").append(pack.size()).append("\n");
                 for(java.util.Map.Entry<String,byte[]> e:pack.entrySet())
                     report.append(e.getKey()).append(" · ").append(e.getValue().length).append(" bytes · ").append(CleoPack.status(e.getKey(),e.getValue())).append("\n");
-                report.append("\nSe conservan todos los archivos. Los CSI compatibles se pueden ejecutar manualmente. Los CSA y los scripts incompatibles quedan almacenados, sin autoarranque.");
+                report.append("\nSe conservan todos los archivos. CSA y CSI pueden solicitar inicio manual mediante el motor SCM nativo, que valida todas las instrucciones alcanzables. No hay autoarranque del paquete todavía.");
                 runOnUiThread(()->new AlertDialog.Builder(this).setTitle("Paquete CLEO completo").setMessage(report.toString())
                     .setNeutralButton("Copiar",(d,w)->copyToClipboard("Paquete CLEO",report.toString()))
                     .setNegativeButton("Cancelar",null).setPositiveButton("Instalar todos",(d,w)->installCleoPack(pack)).show());

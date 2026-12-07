@@ -242,7 +242,7 @@ public final class CleoMenu {
             byte[] bytes=com.samodmanager.app.CleoPack.bounded(in,com.samodmanager.app.CleoPack.MAX_FILE);
             row(rows,"Iniciar / detener con motor SCM nativo",()->{closePanel();if(!selectPack(f.getName()))showResult("SCM no seleccionado");});
             row(rows,"El motor valida todas las instrucciones alcanzables antes de iniciar.",()->{});
-            String report=com.samodmanager.app.CleoPack.report(name,bytes);
+            String report="Diagnostico del interprete anterior (no determina compatibilidad SCM nativa):\n"+com.samodmanager.app.CleoPack.report(name,bytes);
             TextView t=text(attached,report,12,Color.WHITE);
             rows.addView(t,new LinearLayout.LayoutParams(-1,-2));
         }catch(Exception e){row(rows,"Error de lectura",()->closePanel());}

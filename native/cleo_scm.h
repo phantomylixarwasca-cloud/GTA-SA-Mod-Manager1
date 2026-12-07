@@ -26,9 +26,9 @@ inline const Spec* spec(uint16_t op){
       {0x000a,2,false,1,0},{0x000e,2,false,1,0},{0x000b,2,false,1,0},
       {0x000f,2,false,1,0},{0x000d,2,false,1,0},{0x0013,2,false,1,0},
       {0x0922,4,false,0,0},{0x067c,9,false,0,1},{0x04c4,7,false,112,1},
-      {0x0936,8,false,0,0},{0x02eb,0,false,0,0},{0x0671,7,false,0,1},
+      {0x0936,8,false,0,0},{0x02eb,0,false,0,0},
       {0x0247,1,false,0,0},{0x0248,1,true,0,0},
-      {0x0611,2,true,0,1},{0x0862,2,true,0,1},{0x0a52,1,true,0,0},
+      {0x0611,2,true,0,1},{0x0a52,1,true,0,0},
       {0x0819,2,false,2,1},{0x077e,1,false,1,0},{0x00a0,4,false,14,1},
       {0x01b6,1,false,0,0},{0x01b7,0,false,0,0},{0x00c0,2,false,0,0}
     };
@@ -98,6 +98,7 @@ inline bool parse(const std::vector<uint8_t>& b,Program& output,std::string& err
             }
             ins.args.push_back(a);
         }
+        if((op==0x0011||op==0x0013||op==0x0092)&&!(local(ins.args[1])||ins.args[1].type==6))return fail(at,"invalid float source");
         if(op==0x0001&&(!integer(ins.args[0])||(literal(ins.args[0])&&(ins.args[0].value<0||ins.args[0].value>60000))))return fail(at,"invalid WAIT");
         if(op==0x00d6&&(!literal(ins.args[0])||ins.args[0].value<0||(ins.args[0].value>7&&(ins.args[0].value<21||ins.args[0].value>27))))return fail(at,"invalid IF");
         if(op==0x03a4&&(ins.args[0].type!=9&&ins.args[0].type!=14))return fail(at,"invalid script name");
@@ -113,7 +114,7 @@ inline bool parse(const std::vector<uint8_t>& b,Program& output,std::string& err
         for(size_t k=at;k<p;k++){if(owner[k]>=0)return fail(at,"overlapping code and branch");owner[k]=static_cast<int32_t>(at);}
         ins.next=p;ins.bytes.assign(b.begin()+at,b.begin()+p);
         if(op!=2&&op!=0x4e&&op!=0x51){if(p>=b.size())return fail(at,"fallthrough outside file");pending.push_back(p);}
-        if(op==0x0922||op==0x067c||op==0x0936||op==0x0671)tmp.camera=true;
+        if(op==0x0922||op==0x067c||op==0x0936)tmp.camera=true;
         tmp.code.emplace(at,std::move(ins));
     }
     output=std::move(tmp);error.clear();return true;
@@ -129,6 +130,22 @@ inline void tick(Program& p,uint64_t now,Dispatch dispatch,std::map<int32_t,int3
         auto it=p.code.find(p.pc);if(it==p.code.end()){stop("IP outside validated code");return;}
         const Instruction& ins=it->second;p.pc=ins.next;++p.steps;
         if(p.remaining&&!ins.condition){stop("incomplete IF");return;}
+        // Preserve legacy scripts' local arithmetic without delegating a
+        // global-variable opcode whose operand is encoded as a local.
+        if(ins.op==0x0011||ins.op==0x0013||ins.op==0x0092){
+            if(!local(ins.args[0])||!(local(ins.args[1])||ins.args[1].type==6)){stop("invalid local float arithmetic");return;}
+            size_t dst=size_t(ins.args[0].value);
+            int32_t rhs=value(p,ins.args[1]);float a=0,b=0;
+            std::memcpy(&a,&p.regs[dst],4);std::memcpy(&b,&rhs,4);
+            if(ins.op==0x0092){
+                if(!std::isfinite(b)||double(b)<-2147483648.0||double(b)>=2147483648.0){stop("float conversion outside int32");return;}
+                p.regs[dst]=static_cast<int32_t>(b);
+            }else{
+                float r=a*b;if(!std::isfinite(r)){stop("nonfinite float result");return;}
+                std::memcpy(&p.regs[dst],&r,4);
+            }
+            continue;
+        }
         if(ins.native){
             bool cond=false;
             if(ins.condition&&!p.remaining){stop("condition without IF");return;}

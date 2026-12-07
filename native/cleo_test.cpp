@@ -448,8 +448,14 @@ bool scm_dispatch(const scm::Instruction& ins,std::array<int32_t,scm::local_coun
     if(!completion_seen||!start_script||!original_command||!get_var||!active||!idle||!*idle||ins.bytes.size()>192)return false;
     size_t first=ins.condition?4:0;
     if(ins.condition){buf[0]=0xd6;buf[1]=0;buf[2]=4;buf[3]=0;}
-    memcpy(buf+first,ins.bytes.data(),ins.bytes.size());
-    size_t end=first+ins.bytes.size(),fall=end+7,target=fall+2;
+    size_t instruction_size=ins.bytes.size();
+    memcpy(buf+first,ins.bytes.data(),instruction_size);
+    // The classic single-player engine uses player index 0. Some legacy
+    // scripts feed PLAYER_ACTOR instead of PLAYER_CHAR to this predicate.
+    if(ins.op==0x0256&&ins.args.size()==1&&ins.args[0].type==2){
+        buf[first+2]=4;buf[first+3]=0;instruction_size=4;
+    }
+    size_t end=first+instruction_size,fall=end+7,target=fall+2;
     if(ins.condition){
         buf[end]=0x4d;buf[end+1]=0;buf[end+2]=1;
         uint32_t off=uint32_t(0)-uint32_t(target);for(int i=0;i<4;i++)buf[end+3+i]=uint8_t(off>>(8*i));
