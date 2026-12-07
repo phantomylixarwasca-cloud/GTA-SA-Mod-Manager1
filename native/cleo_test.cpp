@@ -16,6 +16,7 @@
 #include <cerrno>
 #include "cleo_file_vm.h"
 #include "cleo_menu.h"
+#include "cleo_scm.h"
 
 namespace {
 using Start = void*(*)(uint8_t*);
@@ -52,6 +53,7 @@ std::string& plugin_dir(){static std::string value;return value;}
 samm::Vm file_vm;
 bool menu_requested=false,manual_running=false;
 samm::Vm manual_vm;
+std::vector<scm::Program> native_programs;
 Clock::time_point manual_start{};
 samm::MutexStore session_mutex;
 bool imported_started=false,imported_running=false;
@@ -123,6 +125,8 @@ void mutex_probe(){
 bool native_area_read(int32_t& result);
 bool native_world_change(samm::Kind kind,uint32_t arg,int32_t value);
 void native_area_probe();
+bool start_or_stop_native(const std::string& name);
+void native_program_tick();
 void menu_tick(){
     if(!completion_seen||plugin_dir().empty())return;
     if(!menu_requested){
@@ -159,19 +163,23 @@ void menu_tick(){
         else samm_menu::notify("FAIL: accion GTA no confirmada");
     }
     std::string selected_pack=samm_menu::takeSelection();
-    if((events&(1u<<6))||!selected_pack.empty()){
+    if(!selected_pack.empty()){
+        start_or_stop_native(selected_pack);
+    }
+    if(events&(1u<<6)){
         if(manual_running)samm_menu::notify("CSI en ejecución");
         else{
             manual_vm=samm::Vm{};
             manual_vm.shared=&session_mutex;
             manual_vm.read_area=&native_area_read;
             manual_vm.change_world=&native_world_change;
-            if(load_fixture(selected_pack.empty()?"samm-import.csi":selected_pack.c_str(),nullptr,0,manual_vm.ops)){
+            if(load_fixture("samm-import.csi",nullptr,0,manual_vm.ops)){
                 manual_running=true;manual_start=Clock::now();
                 log("CSI IMPORT: explicitly selected from CLEO menu.");
             }else samm_menu::notify("FAIL: CSI ausente o incompatible");
         }
     }
+    native_program_tick();
     if(manual_running){
         const auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-manual_start).count();
         manual_vm.tick(static_cast<uint64_t>(ms));
@@ -433,6 +441,98 @@ bool native_world_change(samm::Kind kind,uint32_t arg,int32_t value){
     char msg[160];snprintf(msg,sizeof(msg),"%s: native world opcode %04X arg=%u value=%d; dispatcher/IP/termination.",ok?"PASS":"FAIL",unsigned(opcode),arg,value);log(msg);
     return ok;
 }
+// Each native instruction uses a scratch thread that is retired before returning
+// to the game scheduler. The external program's registers and stack live in SAMM.
+bool scm_dispatch(const scm::Instruction& ins,std::array<int32_t,scm::local_count>& regs,bool& condition){
+    alignas(16) static uint8_t buf[256];
+    if(!completion_seen||!start_script||!original_command||!get_var||!active||!idle||!*idle||ins.bytes.size()>192)return false;
+    size_t first=ins.condition?4:0;
+    if(ins.condition){buf[0]=0xd6;buf[1]=0;buf[2]=4;buf[3]=0;}
+    memcpy(buf+first,ins.bytes.data(),ins.bytes.size());
+    size_t end=first+ins.bytes.size(),fall=end+7,target=fall+2;
+    if(ins.condition){
+        buf[end]=0x4d;buf[end+1]=0;buf[end+2]=1;
+        uint32_t off=uint32_t(0)-uint32_t(target);for(int i=0;i<4;i++)buf[end+3+i]=uint8_t(off>>(8*i));
+        buf[fall]=0;buf[fall+1]=0;buf[target]=0;buf[target+1]=0;
+    }else target=end;
+    buf[target+2]=0x4e;buf[target+3]=0;
+    void* s=start_script(buf);
+    if(!s||*active!=s||*idle==s||read_ip(s)!=buf)return false;
+    auto retire=[&](){if(*active!=s||*idle==s)return false;write_ip(s,terminate);original_command(s);return *idle==s;};
+    std::array<int32_t*,scm::local_count> vars{};
+    for(const auto& a:ins.args)if(a.type==3&&!vars[size_t(a.value)]){
+        uint8_t operand[]={3,uint8_t(a.value),uint8_t(unsigned(a.value)>>8)};
+        write_ip(s,operand);int32_t* v=get_var(s,0);
+        uintptr_t d=reinterpret_cast<uintptr_t>(v)-reinterpret_cast<uintptr_t>(s);
+        if(!v||d<0x28||d>0xfc||(d&3)||read_ip(s)!=operand+3){retire();return false;}
+        vars[size_t(a.value)]=v;*v=regs[size_t(a.value)];
+    }
+    // The game's base IP is at +0x18 in the ARM64 CRunningScript layout.
+    // Change it only on this temporary thread, restore before retirement.
+    uint8_t* old_base=nullptr;bool base_changed=false;
+    if(ins.condition){
+        memcpy(&old_base,static_cast<uint8_t*>(s)+0x18,sizeof(old_base));
+        uint8_t* base=buf;memcpy(static_cast<uint8_t*>(s)+0x18,&base,sizeof(base));base_changed=true;
+    }
+    auto finish=[&](bool ok){
+        if(*active!=s||*idle==s)return false;
+        if(base_changed)memcpy(static_cast<uint8_t*>(s)+0x18,&old_base,sizeof(old_base));
+        return retire()&&ok;
+    };
+    write_ip(s,buf);
+    if(ins.condition){original_command(s);if(*active!=s||*idle==s||read_ip(s)!=buf+first)return finish(false);}
+    original_command(s);
+    if(*active!=s||*idle==s||read_ip(s)!=buf+end)return finish(false);
+    for(size_t i=0;i<vars.size();i++)if(vars[i])regs[i]=*vars[i];
+    if(ins.condition){
+        original_command(s);
+        if(*active!=s||*idle==s)return false;
+        uint8_t* ip=read_ip(s);if(ip!=buf+fall&&ip!=buf+target)return finish(false);
+        condition=ip==buf+fall;
+    }
+    return finish(true);
+}
+void restore_scm_camera(){
+    scm::Instruction ins;ins.raw=ins.op=0x02eb;ins.native=true;ins.bytes={0xeb,0x02};
+    std::array<int32_t,scm::local_count> regs{};bool condition=false;
+    scm_dispatch(ins,regs,condition);
+}
+bool start_or_stop_native(const std::string& name){
+    for(auto& p:native_programs)if(p.name==name&&!p.done){
+        p.done=true;if(p.camera)restore_scm_camera();
+        log(("SCM stopped: "+name).c_str());samm_menu::notify("SCM detenido");return true;
+    }
+    native_programs.erase(std::remove_if(native_programs.begin(),native_programs.end(),[](const auto& p){return p.done;}),native_programs.end());
+    if(native_programs.size()>=4){samm_menu::notify("Limite de 4 scripts activos");return false;}
+    const std::string path=plugin_dir()+"/"+name;
+    int fd=open(path.c_str(),O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK);
+    struct stat st{};
+    if(fd<0||fstat(fd,&st)!=0||!S_ISREG(st.st_mode)||st.st_size<2||st.st_size>static_cast<off_t>(scm::max_file)){
+        if(fd>=0)close(fd);samm_menu::notify("Archivo SCM no disponible");return false;
+    }
+    std::vector<uint8_t> bytes(static_cast<size_t>(st.st_size));size_t used=0;
+    while(used<bytes.size()){ssize_t n=read(fd,bytes.data()+used,bytes.size()-used);if(n<0&&errno==EINTR)continue;if(n<=0)break;used+=size_t(n);}
+    uint8_t extra=0;const ssize_t tail=read(fd,&extra,1);close(fd);
+    scm::Program p;std::string err;
+    if(used!=bytes.size()||tail!=0||!scm::parse(bytes,p,err)){
+        if(err.empty())err="file changed or read incomplete";
+        log(("SCM REJECT "+name+": "+err).c_str());
+        samm_menu::notify(("SCM no compatible: "+err).c_str());return false;
+    }
+    p.name=name;char msg[160];snprintf(msg,sizeof(msg),"SCM START: %s; reachable=%zu.",name.c_str(),p.code.size());log(msg);
+    native_programs.push_back(std::move(p));samm_menu::notify("SCM iniciado; toca el mismo mod para detener");return true;
+}
+void native_program_tick(){
+    const uint64_t now=static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count());
+    for(auto& p:native_programs)if(!p.done){
+        scm::tick(p,now,&scm_dispatch,session_mutex);
+        if(p.done){
+            if(p.camera)restore_scm_camera();
+            char msg[256];snprintf(msg,sizeof(msg),"SCM %s: %s; steps=%u; IP=0x%zX; %s",p.fault?"FAIL":"END",p.name.c_str(),p.steps,p.pc,p.error.c_str());log(msg);
+            samm_menu::notify(p.fault?"SCM detenido: consulta informe":"PASS: SCM terminado");
+        }
+    }
+}
 void draw(){
     if(original_draw)original_draw();
     if(attempted.load()){
@@ -480,7 +580,7 @@ void draw(){
 __attribute__((constructor)) void init(){
     const char* path=getenv("ML_PLUGIN_DIR");
     if(path&&*path){plugin_dir()=path;report_path()=std::string(path)+"/samm-cleo-test.log";if(FILE* f=fopen(report_path().c_str(),"w"))fclose(f);}
-    log("SAMM CLEO ARM64 v1.1.0; full pack catalog and validated manual CSI execution.");
+    log("SAMM CLEO ARM64 v1.2.0; bounded native SCM dispatch for original pack scripts.");
     void* game=dlopen("libGame.so",RTLD_NOW|RTLD_NOLOAD);
     void* loader=dlopen("libmodloader.so",RTLD_NOW|RTLD_NOLOAD);
     if(!game||!loader){log("BLOCKED: game or Mod Loader not loaded.");return;}

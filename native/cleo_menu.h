@@ -23,7 +23,7 @@ inline jboolean JNICALL selectPack(JNIEnv* env,jclass,jstring name){
     const char* chars=env->GetStringUTFChars(name,nullptr);
     if(!chars)return JNI_FALSE;
     std::string s(chars);env->ReleaseStringUTFChars(name,chars);
-    if(s.size()<14||s.size()>110||s.compare(0,5,"pack-")||s.substr(s.size()-9)!=".csi.samm"||s.find("..")!=std::string::npos)return JNI_FALSE;
+    if(s.size()<14||s.size()>110||s.compare(0,5,"pack-")||(s.substr(s.size()-9)!=".csi.samm"&&s.substr(s.size()-9)!=".csa.samm")||s.find("..")!=std::string::npos)return JNI_FALSE;
     for(unsigned char ch:s)if(!((ch>='a'&&ch<='z')||(ch>='A'&&ch<='Z')||(ch>='0'&&ch<='9')||ch==' '||ch=='_'||ch=='+'||ch=='-'||ch=='.'))return JNI_FALSE;
     std::lock_guard<std::mutex> guard(selection_lock);
     if(!selection.empty())return JNI_FALSE;

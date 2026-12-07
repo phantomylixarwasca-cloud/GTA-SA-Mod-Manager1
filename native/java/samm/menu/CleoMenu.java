@@ -240,9 +240,8 @@ public final class CleoMenu {
         row(rows,"Volver al paquete",()->showPack());
         try(java.io.InputStream in=new java.io.FileInputStream(f)){
             byte[] bytes=com.samodmanager.app.CleoPack.bounded(in,com.samodmanager.app.CleoPack.MAX_FILE);
-            if(com.samodmanager.app.CleoPack.executable(name,bytes))
-                row(rows,"Ejecutar CSI",()->{closePanel();if(!selectPack(f.getName()))showResult("CSI no seleccionado");});
-            else row(rows,"No ejecutable con esta version",()->{});
+            row(rows,"Iniciar / detener con motor SCM nativo",()->{closePanel();if(!selectPack(f.getName()))showResult("SCM no seleccionado");});
+            row(rows,"El motor valida todas las instrucciones alcanzables antes de iniciar.",()->{});
             String report=com.samodmanager.app.CleoPack.report(name,bytes);
             TextView t=text(attached,report,12,Color.WHITE);
             rows.addView(t,new LinearLayout.LayoutParams(-1,-2));
@@ -250,7 +249,7 @@ public final class CleoMenu {
     }
     private static void open(){
         if(attached==null||attached.isFinishing()||attached.isDestroyed())return;
-        LinearLayout rows=page("CLEO MENU · 1.1.0");
+        LinearLayout rows=page("CLEO MENU · 1.2.0");
         if(rows==null)return;
         event(4);
         row(rows,"Paquete de mods",()->showPack());

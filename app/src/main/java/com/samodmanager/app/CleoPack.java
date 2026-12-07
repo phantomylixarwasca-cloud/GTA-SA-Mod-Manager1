@@ -50,9 +50,7 @@ public final class CleoPack {
     public static String status(String name,byte[] b){
         String lower=name.toLowerCase(Locale.ROOT);
         if(lower.endsWith(".fxt"))return "FXT · textos";
-        if(b.length>CleoFileAudit.MAX_BYTES)return "Pendiente · tamaño";
-        if(lower.endsWith(".csa"))return "CSA · arranque pendiente";
-        return executable(name,b)?"Compatible · manual":"Pendiente · opcodes";
+        return "SCM nativo · iniciar / detener";
     }
     public static String report(String name,byte[] b){
         return name.toLowerCase(Locale.ROOT).endsWith(".fxt")?CleoFileAudit.inspectFxt(b):CleoFileAudit.inspect(b,true).report;
