@@ -7,7 +7,7 @@
 
 namespace samm {
 constexpr size_t max_bytes=4096, max_ops=256, max_locals=32;
-enum class Kind { Nop, Wait, Platform, Name, SetLocal, If, Greater, GreaterEqual, NotGreater, NotGreaterEqual, JumpFalse, Jump, MutexSet, MutexGet, End };
+enum class Kind { Nop, Wait, Platform, Area, Name, SetLocal, If, Greater, GreaterEqual, NotGreater, NotGreaterEqual, JumpFalse, Jump, MutexSet, MutexGet, End };
 struct Op { Kind kind; uint32_t arg; int32_t value=0; bool key_local=false,value_local=false; };
 struct IntOperand { int32_t value=0; bool local=false; };
 inline uint16_t u16(const uint8_t* p){return uint16_t(p[0])|(uint16_t(p[1])<<8);}
@@ -104,11 +104,11 @@ inline bool parse(const uint8_t* p,size_t n,std::vector<Op>& output,const char*&
                 tmp.push_back({Kind::MutexSet,static_cast<uint32_t>(first.value),second.value,first.local,second.local});
             else
                 tmp.push_back({Kind::MutexGet,static_cast<uint32_t>(first.value),second.value,false,second.local});
-        }else if(opcode==0x0dd5){
+        }else if(opcode==0x0dd5||opcode==0x077e){
             if(n-i<3||p[i]!=3){error="get_platform requires local operand";return false;}
             const uint16_t local=u16(p+i+1);i+=3;
             if(local>=max_locals){error="local index outside bounds";return false;}
-            tmp.push_back({Kind::Platform,local});
+            tmp.push_back({opcode==0x077e?Kind::Area:Kind::Platform,local});
         }else if(opcode==0x004e){
             if(i!=n){error="trailing bytes after TERMINATE";return false;}
             tmp.push_back({Kind::End,0});
@@ -129,6 +129,8 @@ struct Vm {
     bool done=false,waiting=false,fault=false,condition=false,or_mode=false;
     unsigned executed=0,branches=0,taken=0,mutex_reads=0,mutex_writes=0;uint64_t total_wait=0;
     MutexStore* shared=nullptr;
+    bool (*read_area)(int32_t&)=nullptr;
+    unsigned native_reads=0;
     // A zero WAIT also yields until the next scheduler tick.
     void tick(uint64_t now){
         if(done)return;
@@ -141,6 +143,11 @@ struct Vm {
                 case Kind::Name:break; // metadata only; never rename native game threads
                 case Kind::SetLocal:locals[op.arg]=op.value;break;
                 case Kind::Platform:locals[op.arg]=1;++platforms;break;
+                case Kind::Area:{
+                    int32_t value=0;
+                    if(!read_area||native_reads>=16||!read_area(value)){fault=true;done=true;return;}
+                    locals[op.arg]=value;++native_reads;break;
+                }
                 case Kind::If:or_mode=op.arg>=21;condition=!or_mode;break;
                 case Kind::Greater:case Kind::GreaterEqual:case Kind::NotGreater:case Kind::NotGreaterEqual:{
                     bool v=(op.kind==Kind::Greater||op.kind==Kind::NotGreater)?locals[op.arg]>op.value:locals[op.arg]>=op.value;

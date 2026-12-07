@@ -51,6 +51,10 @@ public final class CleoFileAuditTest{
         StringBuilder largeFxt=new StringBuilder();
         for(int i=0;i<602;i++)largeFxt.append("K").append(i).append(" Text\n");
         if(CleoFileAudit.normalizeFxt(largeFxt.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)).length==0)throw new AssertionError("large FXT");
+        byte[] area={0x7e,0x07,3,0,0,(byte)0xd5,0x0d,3,1,0,0x4e,0};
+        if(!CleoFileAudit.inspect(area).valid)throw new AssertionError("native area");
+        area[2]=2;
+        if(CleoFileAudit.inspect(area).valid)throw new AssertionError("native area invalid output");
         byte[] many=new byte[8192];
         CleoFileAudit.Result limit=CleoFileAudit.inspect(many);
         if(limit.valid||!limit.report.contains("256 instrucciones"))throw new AssertionError("instruction cap");

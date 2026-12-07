@@ -120,6 +120,7 @@ void mutex_probe(){
         log("PASS: MUTEX two isolated VMs share value 1234; unset key returns 0 (SAMM profile).");
     else log("FAIL: MUTEX cross-VM probe.");
 }
+bool native_area_read(int32_t& result);
 void native_area_probe();
 void menu_tick(){
     if(!completion_seen||plugin_dir().empty())return;
@@ -149,6 +150,7 @@ void menu_tick(){
         else{
             manual_vm=samm::Vm{};
             manual_vm.shared=&session_mutex;
+            manual_vm.read_area=&native_area_read;
             if(load_fixture("samm-import.csi",nullptr,0,manual_vm.ops)){
                 manual_running=true;manual_start=Clock::now();
                 log("CSI IMPORT: explicitly selected from CLEO menu.");
@@ -164,7 +166,7 @@ void menu_tick(){
                 log("CSI IMPORT STOPPED: execution budget exceeded.");
                 samm_menu::notify("FAIL: CSI detenido por límite");
             }else{
-                char msg[256];snprintf(msg,sizeof(msg),"PASS: IMPORT CSI TERMINATE; 0@=%d 1@=%d steps=%u WAIT=%u wall_ms=%lld.",manual_vm.locals[0],manual_vm.locals[1],manual_vm.executed,manual_vm.yields,static_cast<long long>(ms));log(msg);
+                char msg[256];snprintf(msg,sizeof(msg),"PASS: IMPORT CSI TERMINATE; 0@=%d 1@=%d steps=%u WAIT=%u native_reads=%u wall_ms=%lld.",manual_vm.locals[0],manual_vm.locals[1],manual_vm.executed,manual_vm.yields,manual_vm.native_reads,static_cast<long long>(ms));log(msg);
                 char result[128];snprintf(result,sizeof(result),"PASS: CSI completado | 0@=%d | 1@=%d",manual_vm.locals[0],manual_vm.locals[1]);samm_menu::notify(result);
             }
         }
@@ -176,6 +178,7 @@ void file_tick(){
         file_probe_started=true;
         mutex_probe();
         imported_vm.shared=&session_mutex;
+        imported_vm.read_area=&native_area_read;
         file_vm.shared=&session_mutex;
         std::vector<samm::Op> interactive;
         if(load_fixture("samm-probe.csi",fixture_csi,sizeof(fixture_csi),interactive))
@@ -350,16 +353,16 @@ bool hooked_command(void* s){
     return original_command(s);
 }
 // Test one known, read-only native opcode on a dedicated synthetic thread.
-void native_area_probe(){
+bool native_area_read(int32_t& result){
     alignas(16) static uint8_t area_script[]={0x7e,0x07,0x03,0x00,0x00,0x4e,0x00};
     if(!start_script||!original_command||!get_var||!active||!idle||!*idle){
         log("NATIVE AREA BLOCKED: no idle thread or verified dispatcher.");
-        samm_menu::notify("FAIL: prueba nativa no disponible");return;
+        return false;
     }
     void* s=start_script(area_script);
     if(!s||*active!=s||*idle==s||read_ip(s)!=area_script){
         log("NATIVE AREA INCONCLUSIVE: synthetic thread layout unexpected.");
-        samm_menu::notify("FAIL: hilo de prueba no confirmado");return;
+        return false;
     }
     write_ip(s,area_script+2);
     int32_t* local=get_var(s,0);
@@ -367,25 +370,31 @@ void native_area_probe(){
     if(!local||delta<0x28||delta>0xfc||(delta&3)||read_ip(s)!=area_script+5){
         write_ip(s,terminate);original_command(s);
         log("NATIVE AREA BLOCKED: local operand validation failed.");
-        samm_menu::notify("FAIL: variable nativa no validada");return;
+        return false;
     }
     *local=-123456789;
     write_ip(s,area_script);
     original_command(s);
     if(*idle==s||*active!=s){
         log("NATIVE AREA INCONCLUSIVE: thread no longer at active head.");
-        samm_menu::notify("FAIL: hilo nativo no confirmado");return;
+        return false;
     }
     const int32_t value=*local;
     const bool valid=read_ip(s)==area_script+5&&value>=0&&value<=255;
     write_ip(s,terminate);original_command(s);
     if(valid&&*idle==s){
         char msg[160];snprintf(msg,sizeof(msg),"PASS: native 077E GET_AREA_VISIBLE; area=%d; thread retired.",value);log(msg);
-        snprintf(msg,sizeof(msg),"PASS: GTA interior actual = %d",value);samm_menu::notify(msg);
+        result=value;return true;
     }else{
         log("NATIVE AREA INCONCLUSIVE: value, IP or termination not verified.");
-        samm_menu::notify("FAIL: resultado nativo no confirmado");
+        return false;
     }
+}
+void native_area_probe(){
+    int32_t value=0;
+    if(native_area_read(value)){
+        char msg[128];snprintf(msg,sizeof(msg),"PASS: GTA interior actual = %d",value);samm_menu::notify(msg);
+    }else samm_menu::notify("FAIL: resultado nativo no confirmado");
 }
 void draw(){
     if(original_draw)original_draw();
@@ -434,7 +443,7 @@ void draw(){
 __attribute__((constructor)) void init(){
     const char* path=getenv("ML_PLUGIN_DIR");
     if(path&&*path){plugin_dir()=path;report_path()=std::string(path)+"/samm-cleo-test.log";if(FILE* f=fopen(report_path().c_str(),"w"))fclose(f);}
-    log("SAMM CLEO ARM64 v1.0.4; controlled native opcode bridge probe and FXT menu dictionary.");
+    log("SAMM CLEO ARM64 v1.0.5; external script native area bridge and FXT menu dictionary.");
     void* game=dlopen("libGame.so",RTLD_NOW|RTLD_NOLOAD);
     void* loader=dlopen("libmodloader.so",RTLD_NOW|RTLD_NOLOAD);
     if(!game||!loader){log("BLOCKED: game or Mod Loader not loaded.");return;}

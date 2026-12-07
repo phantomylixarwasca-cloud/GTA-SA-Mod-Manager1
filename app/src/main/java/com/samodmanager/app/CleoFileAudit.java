@@ -156,11 +156,11 @@ final class CleoFileAudit {
                     i=second.end;
                     report.append(op==0x0ddc?"SET_MUTEX_VAR ":"GET_MUTEX_VAR ")
                         .append(first.value).append(first.local?"@ ":" ").append(second.value).append(second.local?"@":"").append("\n");break;
-                case 0x0dd5:
+                case 0x0dd5:case 0x077e:
                     if(b.length-i<3||u(b[i])!=3)return fail(report,b,offset,"GET_PLATFORM requiere variable local");
                     int local=u16(b,i+1);i+=3;
                     if(local>=32)return fail(report,b,offset,"Variable fuera de rango");
-                    report.append("GET_PLATFORM ").append(local).append("@\n");break;
+                    report.append(op==0x077e?"GET_AREA_VISIBLE (native bridge) ":"GET_PLATFORM ").append(local).append("@\n");break;
                 case 0x004e:
                     if(i!=b.length)return fail(report,b,offset,"Datos después de TERMINATE");
                     for(int target:targets)if(!entries.contains(target))return fail(report,b,target,"Salto a destino no alineado o interior de IF");

@@ -62,6 +62,13 @@ int main(){
     Vm vn;assert(parse(variableName,sizeof variableName,vn.ops,err));vn.tick(0);assert(vn.done&&!vn.fault);
     const uint8_t badName[]={0xa4,3,14,20,'A',0x4e,0};
     assert(!parse(badName,sizeof badName,out,err));
+    const uint8_t area[]={0x7e,0x07,3,0,0,0xd5,0x0d,3,1,0,0x4e,0};
+    Vm av;assert(parse(area,sizeof area,av.ops,err));
+    av.read_area=[](int32_t& v){v=2;return true;};
+    av.tick(0);assert(av.done&&!av.fault&&av.locals[0]==2&&av.locals[1]==1&&av.native_reads==1);
+    Vm absent;assert(parse(area,sizeof area,absent.ops,err));absent.tick(0);assert(absent.done&&absent.fault);
+    const uint8_t badArea[]={0x7e,0x07,2,0,0,0x4e,0};
+    assert(!parse(badArea,sizeof badArea,out,err));
     const uint8_t zero[]={1,0,1,0,0,0,0,0x4e,0};
     Vm z;assert(parse(zero,sizeof zero,z.ops,err));z.tick(1);assert(!z.done);z.tick(1);assert(z.done);
 }

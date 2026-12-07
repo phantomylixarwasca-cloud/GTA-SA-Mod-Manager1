@@ -141,7 +141,7 @@ public final class CleoMenu {
             Collections.sort(found);names.addAll(found);
         }
         dialog=new AlertDialog.Builder(a)
-            .setTitle("CLEO MENU · SAMM 1.0.4")
+            .setTitle("CLEO MENU · SAMM 1.0.5")
             .setItems(names.toArray(new String[0]),(d,which)->{
                 if(which==0){event(5);}
                 else if(which==1){event(7);}
