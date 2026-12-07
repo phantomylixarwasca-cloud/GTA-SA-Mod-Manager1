@@ -1163,7 +1163,7 @@ public class MainActivity extends Activity {
         boolean csi=type.equals("CSI"),fxt=type.equals("FXT");
         if(!getSharedPreferences(pref,MODE_PRIVATE).getString("token","").isEmpty()){toast("Retira el "+type+" importado antes de instalar otro.");return;}
         new AlertDialog.Builder(this).setTitle("Instalar "+type+" compatible")
-            .setMessage("Cierra GTA SA e instala el plugin CLEO 1.0.6. "+(fxt?"El diccionario se consultará desde el menú.":csi?"El script se ejecutará solo al seleccionarlo en el menú.":"El script se iniciará automáticamente una vez por sesión.")+" Intérprete limitado. No guardes la partida durante pruebas.")
+            .setMessage("Cierra GTA SA e instala el plugin CLEO 1.0.7. "+(fxt?"El diccionario se consultará desde el menú.":csi?"El script se ejecutará solo al seleccionarlo en el menú.":"El script se iniciará automáticamente una vez por sesión.")+" Intérprete limitado. No guardes la partida durante pruebas.")
             .setNegativeButton("Cancelar",null).setPositiveButton("Instalar",(d,w)->installImportedCleo(bytes,type)).show();
     }
     private void installImportedCleo(byte[] bytes,String type){

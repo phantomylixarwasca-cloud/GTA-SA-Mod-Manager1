@@ -1,7 +1,11 @@
 package samm.menu;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.text.TextUtils;
+import android.view.ViewGroup;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
@@ -23,7 +27,10 @@ public final class CleoMenu {
     private static final Handler MAIN=new Handler(Looper.getMainLooper());
     private static Activity attached;
     private static Button button;
-    private static AlertDialog dialog;
+    private static FrameLayout root;
+    private static LinearLayout panel;
+    private static TextView status;
+    private static int statusGeneration;
     private static String directory;
     private static boolean requested;
     public static void install(String path){
@@ -58,7 +65,7 @@ public final class CleoMenu {
             if(a==null){if(tries<8)MAIN.postDelayed(()->attach(tries+1),500);else event(2);return;}
             View decor=a.getWindow().getDecorView();
             if(!(decor instanceof FrameLayout)){event(3);return;}
-            FrameLayout root=(FrameLayout)decor;
+            root=(FrameLayout)decor;
             attached=a;
             button=new Button(a);
             button.setText("CLEO");button.setAllCaps(false);button.setTextSize(12);
@@ -68,21 +75,96 @@ public final class CleoMenu {
             button.setBackground(bg);
             button.setElevation(dp(a,12));button.setPadding(dp(a,8),0,dp(a,8),0);
             button.setContentDescription("Abrir menu CLEO");
+            button.setFocusable(false);
+            button.setFocusableInTouchMode(false);
             FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(dp(a,76),dp(a,40),Gravity.TOP|Gravity.CENTER_HORIZONTAL);
             lp.topMargin=dp(a,24);
-            button.setOnClickListener(v->open());
+            button.setOnClickListener(v->{if(panel!=null)closePanel();else open();});
             root.addView(button,lp);button.bringToFront();
             event(1);
         }catch(Throwable e){android.util.Log.w("SAMM-CLEO","Menu activity unavailable",e);event(2);}
     }
+    private static GradientDrawable background(Activity a,int fill,int stroke,int radius){
+        GradientDrawable b=new GradientDrawable();
+        b.setColor(fill);b.setCornerRadius(dp(a,radius));
+        b.setStroke(dp(a,1),stroke);return b;
+    }
+    private static TextView text(Activity a,String value,int size,int color){
+        TextView t=new TextView(a);t.setText(value);t.setTextSize(size);t.setTextColor(color);
+        t.setFocusable(false);t.setFocusableInTouchMode(false);return t;
+    }
+    private static void closePanel(){
+        if(panel!=null&&root!=null)root.removeView(panel);
+        panel=null;
+        if(button!=null)button.setText("CLEO");
+    }
+    // The panel lives inside the existing game window, not a Dialog, PopupWindow
+    // or another Activity. It never requests keyboard or window focus.
+    private static LinearLayout page(String title){
+        Activity a=attached;
+        closePanel();
+        if(a==null||a.isFinishing()||a.isDestroyed()||root==null)return null;
+        panel=new LinearLayout(a);panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(a,12),dp(a,10),dp(a,12),dp(a,10));
+        panel.setBackground(background(a,0xf51c2521,0xff8dbb74,12));
+        panel.setElevation(dp(a,18));panel.setClickable(true);
+        panel.setFocusable(false);panel.setFocusableInTouchMode(false);
+        panel.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        LinearLayout head=new LinearLayout(a);head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView label=text(a,title,16,0xffe7f3e0);
+        label.setTypeface(null,android.graphics.Typeface.BOLD);
+        head.addView(label,new LinearLayout.LayoutParams(0,dp(a,38),1));
+        TextView close=text(a,"CERRAR",12,0xffa6e47a);close.setGravity(Gravity.CENTER);
+        close.setPadding(dp(a,10),0,dp(a,10),0);close.setOnClickListener(v->closePanel());
+        close.setFocusable(false);head.addView(close,new LinearLayout.LayoutParams(-2,dp(a,38)));
+        panel.addView(head,new LinearLayout.LayoutParams(-1,-2));
+        ScrollView scroll=new ScrollView(a);
+        scroll.setFillViewport(false);scroll.setFocusable(false);scroll.setFocusableInTouchMode(false);
+        LinearLayout rows=new LinearLayout(a);rows.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(rows,new ScrollView.LayoutParams(-1,-2));
+        panel.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        int width=root.getWidth(),height=root.getHeight();
+        if(width<=0||height<=0){width=a.getResources().getDisplayMetrics().widthPixels;height=a.getResources().getDisplayMetrics().heightPixels;}
+        int w=Math.min(dp(a,440),Math.max(dp(a,180),width-dp(a,32)));
+        int h=Math.min(dp(a,350),Math.max(dp(a,110),height-dp(a,90)));
+        FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(w,h,Gravity.CENTER);
+        root.addView(panel,lp);panel.bringToFront();
+        return rows;
+    }
+    private static void row(LinearLayout rows,String title,Runnable action){
+        Activity a=attached;
+        TextView v=text(a,title,14,Color.WHITE);v.setGravity(Gravity.CENTER_VERTICAL);
+        v.setPadding(dp(a,12),dp(a,8),dp(a,12),dp(a,8));
+        v.setMinHeight(dp(a,42));
+        v.setBackground(background(a,0xff2b3830,0xff45554a,7));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
+        lp.bottomMargin=dp(a,5);rows.addView(v,lp);
+        v.setOnClickListener(x->action.run());v.setFocusable(false);
+    }
+    private static void runAction(int code){
+        closePanel();event(code);
+    }
     public static void showResult(String message){
         MAIN.post(()->{
             Activity a=attached;
-            if(a!=null&&!a.isFinishing()&&!a.isDestroyed()){
-                button.setText(message.startsWith("PASS")?"CLEO OK":"CLEO");
-                android.widget.Toast.makeText(a,message,android.widget.Toast.LENGTH_LONG).show();
-                MAIN.postDelayed(()->{if(button!=null)button.setText("CLEO");},4000);
-            }
+            if(a==null||a.isFinishing()||a.isDestroyed()||root==null||button==null)return;
+            button.setText(message.startsWith("PASS")?"CLEO OK":"CLEO");
+            if(status!=null)root.removeView(status);
+            status=text(a,message,13,Color.WHITE);
+            status.setGravity(Gravity.CENTER);status.setPadding(dp(a,12),dp(a,8),dp(a,12),dp(a,8));
+            status.setMaxLines(2);status.setEllipsize(TextUtils.TruncateAt.END);
+            status.setBackground(background(a,0xee1b2520,0xff8dbb74,10));
+            status.setElevation(dp(a,16));status.setClickable(false);
+            FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
+            lp.bottomMargin=dp(a,24);lp.leftMargin=dp(a,16);lp.rightMargin=dp(a,16);
+            root.addView(status,lp);
+            final int generation=++statusGeneration;
+            MAIN.postDelayed(()->{
+                if(generation!=statusGeneration)return;
+                if(status!=null&&root!=null){root.removeView(status);status=null;}
+                if(button!=null)button.setText("CLEO");
+            },3500);
         });
     }
     private static void showFxt(){
@@ -108,56 +190,47 @@ public final class CleoMenu {
                 if(keys.size()>=1024)break;
             }
             if(keys.isEmpty())throw new java.io.IOException("Sin entradas reconocidas");
-            new AlertDialog.Builder(a).setTitle("FXT · "+keys.size()+" textos")
-                .setItems(keys.toArray(new String[0]),(d,i)->new AlertDialog.Builder(a)
-                    .setTitle(keys.get(i)).setMessage(values.get(i)).setPositiveButton("Cerrar",null).show())
-                .setNegativeButton("Cerrar",null).show();
+            LinearLayout rows=page("FXT · "+keys.size()+" textos");
+            if(rows==null)return;
+            row(rows,"Volver al menu",()->open());
+            for(int i=0;i<keys.size();i++){
+                final String key=keys.get(i),value=values.get(i);
+                row(rows,key,()->{
+                    LinearLayout detail=page(key);
+                    if(detail==null)return;
+                    row(detail,"Volver a FXT",()->showFxt());
+                    TextView v=text(a,value,15,Color.WHITE);
+                    v.setPadding(dp(a,8),dp(a,12),dp(a,8),dp(a,12));
+                    detail.addView(v,new LinearLayout.LayoutParams(-1,-2));
+                });
+            }
             android.util.Log.i("SAMM-CLEO","FXT dictionary opened: "+keys.size()+" entries");
-        }catch(Exception e){new AlertDialog.Builder(a).setTitle("FXT no disponible")
-            .setMessage(String.valueOf(e.getMessage())).setPositiveButton("Cerrar",null).show();}
+        }catch(Exception e){closePanel();showResult("FXT no disponible: "+String.valueOf(e.getMessage()));}
     }
     private static void open(){
-        Activity a=attached;
-        if(a==null||a.isFinishing()||a.isDestroyed())return;
-        if(dialog!=null&&dialog.isShowing())return;
+        if(attached==null||attached.isFinishing()||attached.isDestroyed())return;
+        LinearLayout rows=page("CLEO MENU · 1.0.7");
+        if(rows==null)return;
         event(4);
-        ArrayList<String> names=new ArrayList<>();
-        names.add("Ejecutar prueba CSI (NOP)");
-        names.add("Prueba nativa GTA: interior actual");
-        names.add("Clima soleado");
-        names.add("Lluvia");
-        names.add("Restaurar clima automatico");
-        names.add("Hora: mediodia");
-        names.add("Hora: medianoche");
-        final boolean imported=new File(directory,"samm-import.csi").isFile();
-        if(imported)names.add("Ejecutar CSI importado");
-        final int fxtIndex=names.size();
-        final boolean fxt=new File(directory,"samm-import.fxt").isFile();
-        if(fxt)names.add("Consultar textos FXT");
+        row(rows,"Clima soleado",()->runAction(8));
+        row(rows,"Lluvia",()->runAction(9));
+        row(rows,"Restaurar clima automatico",()->runAction(10));
+        row(rows,"Hora: mediodia",()->runAction(11));
+        row(rows,"Hora: medianoche",()->runAction(12));
+        if(new File(directory,"samm-import.csi").isFile())row(rows,"Ejecutar CSI importado",()->runAction(6));
+        if(new File(directory,"samm-import.fxt").isFile())row(rows,"Consultar textos FXT",()->showFxt());
+        row(rows,"Prueba CSI (NOP)",()->runAction(5));
+        row(rows,"Prueba nativa: interior actual",()->runAction(7));
         File[] files=new File(directory).listFiles();
         if(files!=null){
             ArrayList<String> found=new ArrayList<>();
             for(File f:files){
                 String n=f.getName();
                 if(n.equals("samm-probe.csi")||n.equals("samm-import.csi")||!n.toLowerCase(Locale.ROOT).endsWith(".csi")||!f.isFile())continue;
-                found.add(n+" · solo listado");
-                if(found.size()>=32)break;
+                found.add(n);if(found.size()>=32)break;
             }
-            Collections.sort(found);names.addAll(found);
+            Collections.sort(found);
+            for(String n:found)row(rows,n+" · solo listado",()->{closePanel();showResult("CSI no validado para ejecucion");});
         }
-        dialog=new AlertDialog.Builder(a)
-            .setTitle("CLEO MENU · SAMM 1.0.6")
-            .setItems(names.toArray(new String[0]),(d,which)->{
-                if(which==0){event(5);}
-                else if(which==1){event(7);}
-                else if(which>=2&&which<=6){event(which+6);}
-                else if(imported&&which==7){event(6);}
-                else if(fxt&&which==fxtIndex){showFxt();}
-                else new AlertDialog.Builder(a).setTitle("CSI detectado")
-                    .setMessage("La ejecución de scripts externos desde el menú todavía no está habilitada.")
-                    .setPositiveButton("Cerrar",null).show();
-            })
-            .setNegativeButton("Cerrar",null).create();
-        dialog.show();
     }
 }
