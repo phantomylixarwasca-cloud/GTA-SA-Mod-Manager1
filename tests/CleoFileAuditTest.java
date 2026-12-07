@@ -40,6 +40,10 @@ public final class CleoFileAuditTest{
         if(!CleoFileAudit.inspect(writer).valid)throw new AssertionError("mutex writer");
         byte[] invalidGet={(byte)0xdd,0x0d,4,1,4,2,0x4e,0};
         if(CleoFileAudit.inspect(invalidGet).valid)throw new AssertionError("invalid GET");
+        byte[] normalized=CleoFileAudit.normalizeFxt("# comment\nhello Text\nEMPTY\nWORLD Other\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        if(!new String(normalized,java.nio.charset.StandardCharsets.UTF_8).equals("HELLO Text\nWORLD Other\n"))throw new AssertionError("FXT normalize");
+        if(!java.util.Arrays.equals(normalized,CleoFileAudit.normalizeFxt(normalized)))throw new AssertionError("FXT idempotence");
+        try{CleoFileAudit.normalizeFxt("A One\na Two\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));throw new AssertionError("FXT duplicate");}catch(java.io.IOException expected){}
         byte[] many=new byte[8192];
         CleoFileAudit.Result limit=CleoFileAudit.inspect(many);
         if(limit.valid||!limit.report.contains("256 instrucciones"))throw new AssertionError("instruction cap");

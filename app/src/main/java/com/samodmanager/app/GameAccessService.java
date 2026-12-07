@@ -114,7 +114,7 @@ public final class GameAccessService extends IGameAccess.Stub {
                 String name=input.readUTF();long size=input.readLong();
                 if(!allowed(name)||!seen.add(name)||size<=0||size>MAX_DAT)
                     throw new IOException("Recurso no permitido: "+name);
-                if(CleoFileAudit.isTarget(name)&&size>CleoFileAudit.MAX_BYTES)throw new IOException("CLEO demasiado grande.");
+                if(CleoFileAudit.isTarget(name)&&size>CleoFileAudit.targetLimit(name))throw new IOException("CLEO demasiado grande.");
                 received=Math.addExact(received,size);if(received>declared)throw new IOException("Transferencia supera tamaño declarado.");
                 if(stage.toFile().getUsableSpace()<size)throw new IOException("Almacenamiento insuficiente.");
                 File output=stage.resolve(i+".bin").toFile();
@@ -127,9 +127,12 @@ public final class GameAccessService extends IGameAccess.Stub {
                     if(Files.exists(game.resolve("files").resolve(name),LinkOption.NOFOLLOW_LINKS))throw new IOException("Retira primero la prueba CLEO existente.");
                 }
                 if(CleoFileAudit.isTarget(name)){
-                    if(count!=1||size>CleoFileAudit.MAX_BYTES)throw new IOException("CLEO fuera de límites.");
+                    if(count!=1||size>CleoFileAudit.targetLimit(name))throw new IOException("CLEO fuera de límites.");
                     try(InputStream in=new FileInputStream(output)){
-                        if(!CleoFileAudit.inspect(CleoFileAudit.read(in)).valid)throw new IOException("CLEO incompatible; no instalado.");
+                        byte[] data=CleoFileAudit.read(in);
+                        if(CleoFileAudit.FXT_TARGET.equals(name)){
+                            if(!java.util.Arrays.equals(data,CleoFileAudit.normalizeFxt(data)))throw new IOException("FXT no normalizado.");
+                        }else if(!CleoFileAudit.inspect(data).valid)throw new IOException("CLEO incompatible; no instalado.");
                     }
                     Path plugin=game.resolve("files").resolve(CleoTestPlugin.TARGET);
                     safeDirectory(plugin.getParent());

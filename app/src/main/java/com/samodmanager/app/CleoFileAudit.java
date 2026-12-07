@@ -9,7 +9,34 @@ final class CleoFileAudit {
     static final int MAX_AUDIT_BYTES=16*1024*1024; // analysis only
     static final String TARGET="modloader/samm-cleo-test/samm-import.csa";
     static final String CSI_TARGET="modloader/samm-cleo-test/samm-import.csi";
-    static boolean isTarget(String name){return TARGET.equals(name)||CSI_TARGET.equals(name);}
+    static final String FXT_TARGET="modloader/samm-cleo-test/samm-import.fxt";
+    static final int MAX_FXT_BYTES=65536;
+    static boolean isTarget(String name){return TARGET.equals(name)||CSI_TARGET.equals(name)||FXT_TARGET.equals(name);}
+    static int targetLimit(String name){return FXT_TARGET.equals(name)?MAX_FXT_BYTES:MAX_BYTES;}
+    // Normalize only explicitly supported entries; never execute text as code.
+    static byte[] normalizeFxt(byte[] b)throws IOException{
+        if(b.length>1024*1024)throw new IOException("FXT supera 1 MiB");
+        for(byte x:b)if(x==0)throw new IOException("FXT contiene NUL");
+        String t=new String(b,java.nio.charset.StandardCharsets.UTF_8);
+        if(t.startsWith("\uFEFF"))t=t.substring(1);
+        if(t.indexOf('\uFFFD')>=0)t=new String(b,java.nio.charset.Charset.forName("windows-1252"));
+        java.util.Set<String> keys=new java.util.HashSet<>();
+        StringBuilder out=new StringBuilder();
+        for(String line:t.split("\\r?\\n")){
+            String s=line.trim();
+            if(s.isEmpty()||s.startsWith("#")||s.startsWith("//")||s.startsWith(";"))continue;
+            int sep=0;while(sep<s.length()&&!Character.isWhitespace(s.charAt(sep)))sep++;
+            String key=s.substring(0,sep).toUpperCase(Locale.ROOT);
+            String value=s.substring(sep).trim();
+            if(!key.matches("[A-Z0-9_]{1,7}")||value.isEmpty())continue;
+            if(!keys.add(key))throw new IOException("Clave FXT duplicada: "+key);
+            if(value.length()>1024||keys.size()>512)throw new IOException("FXT fuera del perfil de texto");
+            out.append(key).append(' ').append(value).append('\n');
+        }
+        byte[] normalized=out.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        if(normalized.length==0||normalized.length>MAX_FXT_BYTES)throw new IOException("Diccionario FXT vacío o supera 64 KiB");
+        return normalized;
+    }
     static final class Result {
         final boolean valid; final String report;
         Result(boolean valid,String report){this.valid=valid;this.report=report;}

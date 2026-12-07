@@ -394,7 +394,7 @@ void draw(){
 __attribute__((constructor)) void init(){
     const char* path=getenv("ML_PLUGIN_DIR");
     if(path&&*path){plugin_dir()=path;report_path()=std::string(path)+"/samm-cleo-test.log";if(FILE* f=fopen(report_path().c_str(),"w"))fclose(f);}
-    log("SAMM CLEO ARM64 v1.0.2; bounded CSA runner and manual imported CSI.");
+    log("SAMM CLEO ARM64 v1.0.3; bounded CSA/CSI runner and FXT menu dictionary.");
     void* game=dlopen("libGame.so",RTLD_NOW|RTLD_NOLOAD);
     void* loader=dlopen("libmodloader.so",RTLD_NOW|RTLD_NOLOAD);
     if(!game||!loader){log("BLOCKED: game or Mod Loader not loaded.");return;}
@@ -409,6 +409,8 @@ __attribute__((constructor)) void init(){
     active=checked<void**>(game,"_ZN11CTheScripts14pActiveScriptsE",0x994068,nullptr,0);
     idle=checked<void**>(game,"_ZN11CTheScripts12pIdleScriptsE",0x994070,nullptr,0);
     if(!start_script||!command||!get_var||!hud||!active||!idle)return;
+    const char* text_name="_ZN5CText3GetEPKc";
+    log(inspect_process_symbol(game,text_name)?"FXT ABI: CText::Get symbol found; engine text hook not enabled.":"FXT ABI: CText::Get symbol unavailable; menu dictionary only.");
     const char* jni_name="_Z24NVThreadGetCurrentJNIEnvv";
     if(inspect_process_symbol(game,jni_name))samm_menu::get_env=reinterpret_cast<samm_menu::EnvGetter>(dlsym(game,jni_name));
     else log("MENU: game JNI accessor not available.");

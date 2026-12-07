@@ -85,6 +85,37 @@ public final class CleoMenu {
             }
         });
     }
+    private static void showFxt(){
+        Activity a=attached;
+        if(a==null||a.isFinishing()||a.isDestroyed())return;
+        try{
+            File f=new File(directory,"samm-import.fxt");
+            if(!f.isFile()||f.length()>65536)throw new java.io.IOException("FXT ausente o supera 64 KiB");
+            java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
+            try(java.io.InputStream in=new java.io.FileInputStream(f)){
+                byte[] buffer=new byte[4096];int n;
+                while((n=in.read(buffer))!=-1){
+                    if(out.size()+n>65536)throw new java.io.IOException("FXT supera 64 KiB");
+                    out.write(buffer,0,n);
+                }
+            }
+            String data=new String(out.toByteArray(),java.nio.charset.StandardCharsets.UTF_8);
+            ArrayList<String> keys=new ArrayList<>(),values=new ArrayList<>();
+            for(String line:data.split("\\n")){
+                int i=line.indexOf(' ');
+                if(i<=0||i>=line.length()-1||!line.substring(0,i).matches("[A-Z0-9_]{1,7}"))continue;
+                keys.add(line.substring(0,i));values.add(line.substring(i+1));
+                if(keys.size()>=512)break;
+            }
+            if(keys.isEmpty())throw new java.io.IOException("Sin entradas reconocidas");
+            new AlertDialog.Builder(a).setTitle("FXT · "+keys.size()+" textos")
+                .setItems(keys.toArray(new String[0]),(d,i)->new AlertDialog.Builder(a)
+                    .setTitle(keys.get(i)).setMessage(values.get(i)).setPositiveButton("Cerrar",null).show())
+                .setNegativeButton("Cerrar",null).show();
+            android.util.Log.i("SAMM-CLEO","FXT dictionary opened: "+keys.size()+" entries");
+        }catch(Exception e){new AlertDialog.Builder(a).setTitle("FXT no disponible")
+            .setMessage(String.valueOf(e.getMessage())).setPositiveButton("Cerrar",null).show();}
+    }
     private static void open(){
         Activity a=attached;
         if(a==null||a.isFinishing()||a.isDestroyed())return;
@@ -94,6 +125,9 @@ public final class CleoMenu {
         names.add("Ejecutar prueba CSI (NOP)");
         final boolean imported=new File(directory,"samm-import.csi").isFile();
         if(imported)names.add("Ejecutar CSI importado");
+        final int fxtIndex=names.size();
+        final boolean fxt=new File(directory,"samm-import.fxt").isFile();
+        if(fxt)names.add("Consultar textos FXT");
         File[] files=new File(directory).listFiles();
         if(files!=null){
             ArrayList<String> found=new ArrayList<>();
@@ -106,10 +140,11 @@ public final class CleoMenu {
             Collections.sort(found);names.addAll(found);
         }
         dialog=new AlertDialog.Builder(a)
-            .setTitle("CLEO MENU · SAMM 1.0.2")
+            .setTitle("CLEO MENU · SAMM 1.0.3")
             .setItems(names.toArray(new String[0]),(d,which)->{
                 if(which==0){event(5);}
                 else if(imported&&which==1){event(6);}
+                else if(fxt&&which==fxtIndex){showFxt();}
                 else new AlertDialog.Builder(a).setTitle("CSI detectado")
                     .setMessage("La ejecución de scripts externos desde el menú todavía no está habilitada.")
                     .setPositiveButton("Cerrar",null).show();

@@ -160,8 +160,9 @@ public class MainActivity extends Activity {
         add(loaderPanel,button("Diagnosticar motor CLEO ARM64 (solo lectura)",()->probeCleoAbi()));
         add(loaderPanel,button("Instalar prueba nativa CLEO ARM64",()->confirmCleoTest()));
         add(loaderPanel,button("Analizar / importar CSA, CSI o FXT",()->pickCleoFile()));
-        add(loaderPanel,button("Retirar CSA importado",()->removeImportedCleo(false)));
-        add(loaderPanel,button("Retirar CSI importado",()->removeImportedCleo(true)));
+        add(loaderPanel,button("Retirar CSA importado",()->removeImportedCleo("CSA")));
+        add(loaderPanel,button("Retirar CSI importado",()->removeImportedCleo("CSI")));
+        add(loaderPanel,button("Retirar FXT importado",()->removeImportedCleo("FXT")));
         add(loaderPanel,button("Leer informe de prueba CLEO",()->readCleoTest()));
         add(loaderPanel,button("Retirar prueba nativa CLEO",()->removeCleoTest()));
         add(root,loaderPanel);
@@ -1136,27 +1137,38 @@ public class MainActivity extends Activity {
                 try(InputStream in=getContentResolver().openInputStream(uri)){bytes=CleoFileAudit.read(in);}
                 CleoFileAudit.Result result=lower.endsWith(".fxt")?new CleoFileAudit.Result(false,CleoFileAudit.inspectFxt(bytes)):CleoFileAudit.inspect(bytes);
                 boolean csi=lower.endsWith(".csi");
+                boolean fxt=lower.endsWith(".fxt");
                 String report=filename+"\n"+result.report+(csi?"\n\nCSI: "+(result.valid?"instalación manual disponible en el menú CLEO.":"no ejecutable con el perfil actual."):"");
                 runOnUiThread(()->{
                     if(isFinishing()||isDestroyed())return;
                     AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("Compatibilidad CLEO").setMessage(report)
                         .setNeutralButton("Copiar",(d,w)->copyToClipboard("Compatibilidad CLEO",report))
                         .setNegativeButton("Cerrar",null);
-                    if(result.valid&&(csi||lower.endsWith(".csa")))dialog.setPositiveButton(csi?"Instalar CSI":"Instalar CSA",(d,w)->confirmImportedCleo(bytes,csi));
+                    if(result.valid&&(csi||lower.endsWith(".csa")))dialog.setPositiveButton(csi?"Instalar CSI":"Instalar CSA",(d,w)->confirmImportedCleo(bytes,csi?"CSI":"CSA"));
+                    if(fxt)dialog.setPositiveButton("Preparar FXT",(d,w)->{
+                        try{
+                            byte[] normalized=CleoFileAudit.normalizeFxt(bytes);
+                            new AlertDialog.Builder(this).setTitle("Importar entradas FXT reconocidas")
+                                .setMessage("Se instalarán únicamente las entradas reconocidas del informe, normalizadas a UTF-8. Las líneas no reconocidas se omitirán. Solo consulta desde el menú CLEO; no se reemplazan textos de GTA.")
+                                .setNegativeButton("Cancelar",null).setPositiveButton("Continuar",(x,y)->confirmImportedCleo(normalized,"FXT")).show();
+                        }catch(Exception e){showSaveOperationResult("FXT no instalado",String.valueOf(e.getMessage()));}
+                    });
                     dialog.show();
                 });
             }catch(Exception e){runOnUiThread(()->showSaveOperationResult("CLEO no analizado",String.valueOf(e.getMessage())));}
         });
     }
-    private void confirmImportedCleo(byte[] bytes,boolean csi){
-        String type=csi?"CSI":"CSA",pref=csi?"cleo_csi_import":"cleo_import";
+    private void confirmImportedCleo(byte[] bytes,String type){
+        String pref=type.equals("FXT")?"cleo_fxt_import":type.equals("CSI")?"cleo_csi_import":"cleo_import";
+        boolean csi=type.equals("CSI"),fxt=type.equals("FXT");
         if(!getSharedPreferences(pref,MODE_PRIVATE).getString("token","").isEmpty()){toast("Retira el "+type+" importado antes de instalar otro.");return;}
         new AlertDialog.Builder(this).setTitle("Instalar "+type+" compatible")
-            .setMessage("Cierra GTA SA e instala el plugin CLEO 1.0.2. "+(csi?"El script se ejecutará solo al seleccionarlo en el menú.":"El script se iniciará automáticamente una vez por sesión.")+" Intérprete limitado. No guardes la partida durante pruebas.")
-            .setNegativeButton("Cancelar",null).setPositiveButton("Instalar",(d,w)->installImportedCleo(bytes,csi)).show();
+            .setMessage("Cierra GTA SA e instala el plugin CLEO 1.0.3. "+(fxt?"El diccionario se consultará desde el menú.":csi?"El script se ejecutará solo al seleccionarlo en el menú.":"El script se iniciará automáticamente una vez por sesión.")+" Intérprete limitado. No guardes la partida durante pruebas.")
+            .setNegativeButton("Cancelar",null).setPositiveButton("Instalar",(d,w)->installImportedCleo(bytes,type)).show();
     }
-    private void installImportedCleo(byte[] bytes,boolean csi){
-        String type=csi?"CSI":"CSA",pref=csi?"cleo_csi_import":"cleo_import";
+    private void installImportedCleo(byte[] bytes,String type){
+        String pref=type.equals("FXT")?"cleo_fxt_import":type.equals("CSI")?"cleo_csi_import":"cleo_import";
+        boolean csi=type.equals("CSI"),fxt=type.equals("FXT");
         ProgressWindow window=beginProgress("Instalando "+type+" compatible");
         if(window==null)return;
         getAccessController().execute((api,user)->{
@@ -1164,7 +1176,7 @@ public class MainActivity extends Activity {
             java.util.concurrent.atomic.AtomicReference<Exception> error=new java.util.concurrent.atomic.AtomicReference<>();
             Thread sender=new Thread(()->{
                 try(DataOutputStream out=new DataOutputStream(new android.os.ParcelFileDescriptor.AutoCloseOutputStream(pipe[1]))){
-                    out.writeInt(1);out.writeLong(bytes.length);out.writeUTF(csi?CleoFileAudit.CSI_TARGET:CleoFileAudit.TARGET);out.writeLong(bytes.length);out.write(bytes);
+                    out.writeInt(1);out.writeLong(bytes.length);out.writeUTF(fxt?CleoFileAudit.FXT_TARGET:csi?CleoFileAudit.CSI_TARGET:CleoFileAudit.TARGET);out.writeLong(bytes.length);out.write(bytes);
                 }catch(Exception e){error.set(e);}
             },"samm-cleo-import");sender.start();
             String result;
@@ -1179,12 +1191,13 @@ public class MainActivity extends Activity {
                 JSONObject record=new JSONObject(result);
                 if(record.has("error"))throw new IOException(record.getString("error"));
                 getSharedPreferences(pref,MODE_PRIVATE).edit().putString("token",record.getString("token")).apply();
-                showSaveOperationResult(type+" instalado",csi?"Abre GTA SA, carga una partida y selecciona CSI importado en el menú CLEO.":"Abre GTA SA, carga una partida y consulta el informe CLEO. El archivo se iniciará una vez por sesión.");
+                showSaveOperationResult(type+" instalado",fxt?"Abre GTA SA y pulsa CLEO → Consultar textos FXT.":csi?"Abre GTA SA, carga una partida y selecciona CSI importado en el menú CLEO.":"Abre GTA SA, carga una partida y consulta el informe CLEO. El archivo se iniciará una vez por sesión.");
             }catch(Exception e){showSaveOperationResult(type+" no confirmado",result);}
         });
     }
-    private void removeImportedCleo(boolean csi){
-        String type=csi?"CSI":"CSA",pref=csi?"cleo_csi_import":"cleo_import";
+    private void removeImportedCleo(String type){
+        String pref=type.equals("FXT")?"cleo_fxt_import":type.equals("CSI")?"cleo_csi_import":"cleo_import";
+        boolean csi=type.equals("CSI"),fxt=type.equals("FXT");
         String token=getSharedPreferences(pref,MODE_PRIVATE).getString("token","");
         if(token.isEmpty()){toast("No hay registro local de "+type+" importado; no se borrará nada.");return;}
         new AlertDialog.Builder(this).setTitle("Retirar "+type+" importado").setMessage("Cierra GTA SA. Se revierte solamente el registro del "+type+" importado.")
