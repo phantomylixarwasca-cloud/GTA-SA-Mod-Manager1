@@ -44,6 +44,13 @@ public final class CleoFileAuditTest{
         if(!new String(normalized,java.nio.charset.StandardCharsets.UTF_8).equals("HELLO Text\nWORLD Other\n"))throw new AssertionError("FXT normalize");
         if(!java.util.Arrays.equals(normalized,CleoFileAudit.normalizeFxt(normalized)))throw new AssertionError("FXT idempotence");
         try{CleoFileAudit.normalizeFxt("A One\na Two\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));throw new AssertionError("FXT duplicate");}catch(java.io.IOException expected){}
+        byte[] variableName={(byte)0xa4,3,14,3,'A','B','C',0x4e,0};
+        if(!CleoFileAudit.inspect(variableName).valid)throw new AssertionError("variable name");
+        byte[] badName={(byte)0xa4,3,14,20,'A',0x4e,0};
+        if(CleoFileAudit.inspect(badName).valid)throw new AssertionError("truncated name");
+        StringBuilder largeFxt=new StringBuilder();
+        for(int i=0;i<602;i++)largeFxt.append("K").append(i).append(" Text\n");
+        if(CleoFileAudit.normalizeFxt(largeFxt.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)).length==0)throw new AssertionError("large FXT");
         byte[] many=new byte[8192];
         CleoFileAudit.Result limit=CleoFileAudit.inspect(many);
         if(limit.valid||!limit.report.contains("256 instrucciones"))throw new AssertionError("instruction cap");

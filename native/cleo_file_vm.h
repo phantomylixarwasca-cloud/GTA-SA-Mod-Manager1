@@ -54,8 +54,16 @@ inline bool parse(const uint8_t* p,size_t n,std::vector<Op>& output,const char*&
             if(ms>10000||wait_total>30000-ms){error="WAIT exceeds bounds";return false;}
             wait_total+=ms;tmp.push_back({Kind::Wait,ms});
         }else if(opcode==0x03a4){
-            if(n-i<9||p[i]!=9){error="SCRIPT_NAME requires fixed 8-byte label";return false;}
-            i+=9;tmp.push_back({Kind::Name,0});
+            if(i>=n){error="SCRIPT_NAME missing operand";return false;}
+            const uint8_t type=p[i++];
+            size_t length=8;
+            if(type==14){
+                if(i>=n){error="SCRIPT_NAME missing string length";return false;}
+                length=p[i++];
+                if(!length||length>64){error="SCRIPT_NAME length outside profile";return false;}
+            }else if(type!=9){error="SCRIPT_NAME requires fixed or variable string literal";return false;}
+            if(n-i<length){error="SCRIPT_NAME truncated";return false;}
+            i+=length;tmp.push_back({Kind::Name,0});
         }else if(opcode==0x00d6){
             if(n-i<2||p[i]!=4){error="IF requires int8 mode";return false;}
             const unsigned mode=p[i+1];i+=2;

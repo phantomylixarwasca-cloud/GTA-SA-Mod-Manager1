@@ -105,7 +105,7 @@ public final class CleoMenu {
                 int i=line.indexOf(' ');
                 if(i<=0||i>=line.length()-1||!line.substring(0,i).matches("[A-Z0-9_]{1,7}"))continue;
                 keys.add(line.substring(0,i));values.add(line.substring(i+1));
-                if(keys.size()>=512)break;
+                if(keys.size()>=1024)break;
             }
             if(keys.isEmpty())throw new java.io.IOException("Sin entradas reconocidas");
             new AlertDialog.Builder(a).setTitle("FXT · "+keys.size()+" textos")
@@ -123,6 +123,7 @@ public final class CleoMenu {
         event(4);
         ArrayList<String> names=new ArrayList<>();
         names.add("Ejecutar prueba CSI (NOP)");
+        names.add("Prueba nativa GTA: interior actual");
         final boolean imported=new File(directory,"samm-import.csi").isFile();
         if(imported)names.add("Ejecutar CSI importado");
         final int fxtIndex=names.size();
@@ -140,10 +141,11 @@ public final class CleoMenu {
             Collections.sort(found);names.addAll(found);
         }
         dialog=new AlertDialog.Builder(a)
-            .setTitle("CLEO MENU · SAMM 1.0.3")
+            .setTitle("CLEO MENU · SAMM 1.0.4")
             .setItems(names.toArray(new String[0]),(d,which)->{
                 if(which==0){event(5);}
-                else if(imported&&which==1){event(6);}
+                else if(which==1){event(7);}
+                else if(imported&&which==2){event(6);}
                 else if(fxt&&which==fxtIndex){showFxt();}
                 else new AlertDialog.Builder(a).setTitle("CSI detectado")
                     .setMessage("La ejecución de scripts externos desde el menú todavía no está habilitada.")

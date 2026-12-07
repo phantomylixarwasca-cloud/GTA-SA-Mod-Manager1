@@ -30,7 +30,7 @@ final class CleoFileAudit {
             String value=s.substring(sep).trim();
             if(!key.matches("[A-Z0-9_]{1,7}")||value.isEmpty())continue;
             if(!keys.add(key))throw new IOException("Clave FXT duplicada: "+key);
-            if(value.length()>1024||keys.size()>512)throw new IOException("FXT fuera del perfil de texto");
+            if(value.length()>1024||keys.size()>1024)throw new IOException("FXT fuera del perfil de texto");
             out.append(key).append(' ').append(value).append('\n');
         }
         byte[] normalized=out.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
@@ -113,8 +113,15 @@ final class CleoFileAudit {
                     if(ms>10000||wait>30000)return fail(report,b,offset,"WAIT fuera de límites");
                     report.append("WAIT ").append(ms).append(" ms\n");break;
                 case 0x03a4:
-                    if(b.length-i<9||u(b[i])!=9)return fail(report,b,offset,"SCRIPT_NAME requiere etiqueta fija de 8 bytes");
-                    i+=9;report.append("SCRIPT_NAME (metadato)\n");break;
+                    if(i>=b.length)return fail(report,b,offset,"SCRIPT_NAME sin parámetro");
+                    int nameType=u(b[i++]),nameLength=8;
+                    if(nameType==14){
+                        if(i>=b.length)return fail(report,b,offset,"SCRIPT_NAME sin longitud");
+                        nameLength=u(b[i++]);
+                        if(nameLength==0||nameLength>64)return fail(report,b,offset,"Longitud de nombre fuera de perfil");
+                    }else if(nameType!=9)return fail(report,b,offset,"SCRIPT_NAME requiere texto literal");
+                    if(b.length-i<nameLength)return fail(report,b,offset,"SCRIPT_NAME truncado");
+                    i+=nameLength;report.append("SCRIPT_NAME (metadato)\n");break;
                 case 0x00d6:
                     if(b.length-i<2||u(b[i])!=4)return fail(report,b,offset,"IF requiere modo int8");
                     int mode=u(b[i+1]);i+=2;
@@ -168,12 +175,12 @@ final class CleoFileAudit {
     // Read-only fixed-arity metadata; never used by the execution allowlist.
     private static int argc(int op){
         switch(op){
-            case 0x0000:case 0x004e:case 0x0051:case 0x0df3:return 0;
+            case 0x0000:case 0x004e:case 0x0051:case 0x0df3:case 0x038b:return 0;
             case 0x0001:case 0x0002:case 0x004d:case 0x0050:case 0x00d6:
-            case 0x0256:case 0x00df:case 0x03a4:case 0x0dd5:case 0x0df5:case 0x0df6:return 1;
+            case 0x0256:case 0x00df:case 0x03a4:case 0x0dd5:case 0x0df5:case 0x0df6:case 0x077e:case 0x0247:case 0x04ed:case 0x04ee:return 1;
             case 0x0004:case 0x0005:case 0x0006:case 0x0007:case 0x0019:case 0x0029:case 0x0038:case 0x0039:return 2;
             case 0x0ddc:case 0x0ddd:case 0x0df2:case 0x0df4:return 2;
-            case 0x0de0:return 3;
+            case 0x0de0:case 0x092b:return 3;
             case 0x00a0:return 4;
             default:return -1;
         }
@@ -188,6 +195,7 @@ final class CleoFileAudit {
             case 0x00a0:return "GET_ACTOR_COORDINATES";case 0x0dd5:return "GET_PLATFORM";
             case 0x0ddd:return "GET_MUTEX_VAR";case 0x0ddc:return "SET_MUTEX_VAR";
             case 0x0df2:return "CREATE_MENU";case 0x0df3:return "DELETE_MENU";case 0x0df4:return "GET_MENU_TOUCHED_ITEM";case 0x0df5:return "SET_MENU_ACTIVE_ITEM";case 0x0df6:return "GET_MENU_ACTIVE_ITEM";case 0x0de0:return "GET_TOUCH_POINT_STATE";
+            case 0x077e:return "GET_AREA_VISIBLE";case 0x0247:return "REQUEST_MODEL";case 0x038b:return "LOAD_ALL_MODELS_NOW";case 0x04ed:return "REQUEST_ANIMATION";case 0x04ee:return "HAS_ANIMATION_LOADED";case 0x092b:return "GET_GROUP_MEMBER";case 0x0039:return "LOCAL_INT_EQUAL";
             case 0x0006:return "SET_LOCAL_INT";case 0x0019:return "LOCAL_INT_GREATER";case 0x0029:return "LOCAL_INT_GREATER_OR_EQUAL";
             default:return "SCM";
         }

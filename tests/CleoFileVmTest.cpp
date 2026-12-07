@@ -58,6 +58,10 @@ int main(){
     Vm noStore;assert(parse(writer,sizeof writer,noStore.ops,err));noStore.tick(0);assert(noStore.fault);
     const uint8_t invalidGet[]={0xdd,0x0d,4,1,4,2,0x4e,0};
     assert(!parse(invalidGet,sizeof invalidGet,out,err));
+    const uint8_t variableName[]={0xa4,3,14,3,'A','B','C',0x4e,0};
+    Vm vn;assert(parse(variableName,sizeof variableName,vn.ops,err));vn.tick(0);assert(vn.done&&!vn.fault);
+    const uint8_t badName[]={0xa4,3,14,20,'A',0x4e,0};
+    assert(!parse(badName,sizeof badName,out,err));
     const uint8_t zero[]={1,0,1,0,0,0,0,0x4e,0};
     Vm z;assert(parse(zero,sizeof zero,z.ops,err));z.tick(1);assert(!z.done);z.tick(1);assert(z.done);
 }
