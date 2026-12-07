@@ -1082,7 +1082,7 @@ public class MainActivity extends Activity {
                         runOnUiThread(()->{
                             if(isFinishing()||isDestroyed()){prepared.cleanup();return;}
                             new AlertDialog.Builder(this).setTitle("Plugin comprobado")
-                                .setMessage("Biblioteca ARM64 de prueba preparada. Confirma que GTA está cerrado.")
+                                .setMessage("Biblioteca ARM64 con prototipo de menú CLEO preparada. Confirma que GTA está cerrado.")
                                 .setNegativeButton("Cancelar",(x,y)->prepared.cleanup()).setOnCancelListener(x->prepared.cleanup())
                                 .setPositiveButton("Transferir",(x,y)->installCleoTest(prepared)).show();
                         });
@@ -1116,7 +1116,7 @@ public class MainActivity extends Activity {
                 JSONObject record=new JSONObject(result);
                 if(record.has("error"))throw new IOException(record.getString("error"));
                 getSharedPreferences("cleo_test",MODE_PRIVATE).edit().putString("token",record.getString("token")).apply();
-                showSaveOperationResult("Prueba CLEO instalada","Abre GTA y entra en una partida (no guardes durante esta prueba). Cierra el juego y pulsa Leer informe de prueba CLEO. Si se cierra inesperadamente, retira la prueba.");
+                showSaveOperationResult("Prueba CLEO instalada","Abre GTA y entra en una partida (no guardes durante esta prueba). Busca el botón CLEO arriba, abre el menú y pulsa Ejecutar prueba CSI. Cierra el juego y lee el informe. Si se cierra inesperadamente, retira la prueba.");
             }catch(Exception e){showSaveOperationResult("CLEO no confirmado",result);}
         });
     }

@@ -15,6 +15,7 @@
 #include <unistd.h>
 #include <cerrno>
 #include "cleo_file_vm.h"
+#include "cleo_menu.h"
 
 namespace {
 using Start = void*(*)(uint8_t*);
@@ -49,6 +50,7 @@ std::atomic<bool> attempted{false};
 std::string& report_path(){static std::string value;return value;}
 std::string& plugin_dir(){static std::string value;return value;}
 samm::Vm file_vm;
+bool menu_requested=false;
 samm::MutexStore session_mutex;
 bool imported_started=false,imported_running=false;
 samm::Vm imported_vm;
@@ -115,6 +117,28 @@ void mutex_probe(){
     if(w.done&&!w.fault&&r.done&&!r.fault&&r.locals[0]==1234&&r.locals[1]==0&&w.mutex_writes==1&&r.mutex_reads==2)
         log("PASS: MUTEX two isolated VMs share value 1234; unset key returns 0 (SAMM profile).");
     else log("FAIL: MUTEX cross-VM probe.");
+}
+void menu_tick(){
+    if(!completion_seen||plugin_dir().empty())return;
+    if(!menu_requested){
+        menu_requested=true;
+        log(samm_menu::install(plugin_dir())?"MENU: Java overlay requested; waiting for UI confirmation.":"MENU BLOCKED: JNI or DEX initialization unavailable.");
+    }
+    const unsigned events=samm_menu::events.exchange(0,std::memory_order_acquire);
+    if(events&(1u<<1))log("PASS: CLEO MENU button attached to game Activity.");
+    if(events&(1u<<2))log("MENU BLOCKED: resumed Activity unavailable or OS restricted lookup.");
+    if(events&(1u<<3))log("MENU BLOCKED: game decor is not a FrameLayout.");
+    if(events&(1u<<4))log("PASS: CLEO MENU opened by touch.");
+    if(events&(1u<<5)){
+        // Execute the original harmless CSI fixture only after an explicit tap.
+        samm::Vm selected;const char* error=nullptr;
+        if(samm::parse(fixture_csi,sizeof fixture_csi,selected.ops,error)){
+            selected.tick(0);
+            if(selected.done&&!selected.fault&&selected.nops==1)
+                log("PASS: manual CSI selection executed NOP and TERMINATE.");
+            else log("FAIL: manual CSI execution.");
+        }else log("FAIL: manual CSI parse.");
+    }
 }
 void file_tick(){
     if(!file_probe_started){
@@ -265,6 +289,7 @@ void hooked_scripts_process(){
     if(scheduled_handle)++scripts_process_hits;
     original_scripts_process();
     file_tick();
+    menu_tick();
 }
 void log_process_counts(){
     char buf[256];snprintf(buf,sizeof(buf),
@@ -341,7 +366,7 @@ void draw(){
 __attribute__((constructor)) void init(){
     const char* path=getenv("ML_PLUGIN_DIR");
     if(path&&*path){plugin_dir()=path;report_path()=std::string(path)+"/samm-cleo-test.log";if(FILE* f=fopen(report_path().c_str(),"w"))fclose(f);}
-    log("SAMM CLEO ARM64 test v0.11; bounded imported CSA runner, CSI validation only.");
+    log("SAMM CLEO ARM64 v1.0.0 prototype; bounded CSA runner and manual CSI menu probe.");
     void* game=dlopen("libGame.so",RTLD_NOW|RTLD_NOLOAD);
     void* loader=dlopen("libmodloader.so",RTLD_NOW|RTLD_NOLOAD);
     if(!game||!loader){log("BLOCKED: game or Mod Loader not loaded.");return;}
@@ -356,6 +381,9 @@ __attribute__((constructor)) void init(){
     active=checked<void**>(game,"_ZN11CTheScripts14pActiveScriptsE",0x994068,nullptr,0);
     idle=checked<void**>(game,"_ZN11CTheScripts12pIdleScriptsE",0x994070,nullptr,0);
     if(!start_script||!command||!get_var||!hud||!active||!idle)return;
+    const char* jni_name="_Z24NVThreadGetCurrentJNIEnvv";
+    if(inspect_process_symbol(game,jni_name))samm_menu::get_env=reinterpret_cast<samm_menu::EnvGetter>(dlsym(game,jni_name));
+    else log("MENU: game JNI accessor not available.");
     // Reuse Mod Loader's initialized ShadowHook instance; do not install a second hook library.
     auto hook=reinterpret_cast<Hook>(dlsym(loader,"shadowhook_hook_sym_name"));
     if(!hook){log("BLOCKED: Mod Loader does not export shadowhook_hook_sym_name.");return;}
