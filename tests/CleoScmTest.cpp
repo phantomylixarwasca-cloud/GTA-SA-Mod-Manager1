@@ -16,5 +16,11 @@ int main(){
     std::vector<uint8_t> mem={0xd8,0x0d,3,0,0,4,0,4,4,4,0,0x4e,0};
     assert(!scm::parse(mem,p,error));
     std::vector<uint8_t> badGlobal={0x56,2,2,0xff,0xff,0x4e,0};assert(!scm::parse(badGlobal,p,error));
+    std::vector<uint8_t> mission={0xd6,0,4,0,0xee,3,2,8,0,0x4d,0,1,0xf0,255,255,255,0x4e,0};
+    assert(scm::parse(mission,p,error));
+    std::vector<uint8_t> widget={0x69,0x0a,9,'W','E','A','T','H','E','R',0,0x6a,0x0a,9,'S','U','N',0,0,0,0,0,4,0,0x6b,0x0a,5,0x01,0x00,0x4e,0};
+    assert(scm::parse(widget,p,error));
+    assert(scm::audit_missing(mem).find("0DD8")!=std::string::npos);
+    assert(scm::audit_missing(widget).find("missing=none")!=std::string::npos);
     std::puts("PASS: reachable SCM control flow, native delegation, embedded data and unsupported memory rejection");
 }

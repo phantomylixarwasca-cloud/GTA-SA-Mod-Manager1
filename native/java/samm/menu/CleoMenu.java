@@ -249,7 +249,7 @@ public final class CleoMenu {
     }
     private static void open(){
         if(attached==null||attached.isFinishing()||attached.isDestroyed())return;
-        LinearLayout rows=page("CLEO MENU · 1.2.0");
+        LinearLayout rows=page("CLEO MENU · 1.2.1");
         if(rows==null)return;
         event(4);
         row(rows,"Paquete de mods",()->showPack());

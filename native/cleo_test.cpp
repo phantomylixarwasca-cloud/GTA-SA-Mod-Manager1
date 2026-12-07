@@ -450,10 +450,12 @@ bool scm_dispatch(const scm::Instruction& ins,std::array<int32_t,scm::local_coun
     if(ins.condition){buf[0]=0xd6;buf[1]=0;buf[2]=4;buf[3]=0;}
     size_t instruction_size=ins.bytes.size();
     memcpy(buf+first,ins.bytes.data(),instruction_size);
-    // The classic single-player engine uses player index 0. Some legacy
-    // scripts feed PLAYER_ACTOR instead of PLAYER_CHAR to this predicate.
-    if(ins.op==0x0256&&ins.args.size()==1&&ins.args[0].type==2){
-        buf[first+2]=4;buf[first+3]=0;instruction_size=4;
+    // In single-player, legacy global player/actor arguments for Player
+    // functions resolve to player index zero. Do not rewrite Char or Group handles.
+    const auto* spec=scm::spec(ins.op);
+    if(spec&&(spec->players&1)&&!ins.args.empty()&&ins.args[0].type==2){
+        memmove(buf+first+4,buf+first+5,instruction_size-5);
+        buf[first+2]=4;buf[first+3]=0;--instruction_size;
     }
     size_t end=first+instruction_size,fall=end+7,target=fall+2;
     if(ins.condition){
@@ -498,6 +500,11 @@ bool scm_dispatch(const scm::Instruction& ins,std::array<int32_t,scm::local_coun
     }
     return finish(true);
 }
+void restore_scm_player_control(){
+    scm::Instruction ins;ins.raw=ins.op=0x01b4;ins.native=true;ins.bytes={0xb4,1,4,0,4,1};
+    std::array<int32_t,scm::local_count> regs{};bool condition=false;
+    scm_dispatch(ins,regs,condition);
+}
 void restore_scm_camera(){
     scm::Instruction ins;ins.raw=ins.op=0x02eb;ins.native=true;ins.bytes={0xeb,0x02};
     std::array<int32_t,scm::local_count> regs{};bool condition=false;
@@ -505,7 +512,7 @@ void restore_scm_camera(){
 }
 bool start_or_stop_native(const std::string& name){
     for(auto& p:native_programs)if(p.name==name&&!p.done){
-        p.done=true;if(p.camera)restore_scm_camera();
+        p.done=true;if(p.camera)restore_scm_camera();if(p.player_control)restore_scm_player_control();
         log(("SCM stopped: "+name).c_str());samm_menu::notify("SCM detenido");return true;
     }
     native_programs.erase(std::remove_if(native_programs.begin(),native_programs.end(),[](const auto& p){return p.done;}),native_programs.end());
@@ -523,6 +530,7 @@ bool start_or_stop_native(const std::string& name){
     if(used!=bytes.size()||tail!=0||!scm::parse(bytes,p,err)){
         if(err.empty())err="file changed or read incomplete";
         log(("SCM REJECT "+name+": "+err).c_str());
+        if(used==bytes.size()&&tail==0)log(("SCM AUDIT "+name+": "+scm::audit_missing(bytes)).c_str());
         samm_menu::notify(("SCM no compatible: "+err).c_str());return false;
     }
     p.name=name;char msg[160];snprintf(msg,sizeof(msg),"SCM START: %s; reachable=%zu.",name.c_str(),p.code.size());log(msg);
@@ -534,6 +542,7 @@ void native_program_tick(){
         scm::tick(p,now,&scm_dispatch,session_mutex);
         if(p.done){
             if(p.camera)restore_scm_camera();
+            if(p.player_control)restore_scm_player_control();
             char msg[256];snprintf(msg,sizeof(msg),"SCM %s: %s; steps=%u; IP=0x%zX; %s",p.fault?"FAIL":"END",p.name.c_str(),p.steps,p.pc,p.error.c_str());log(msg);
             samm_menu::notify(p.fault?"SCM detenido: consulta informe":"PASS: SCM terminado");
         }
@@ -586,7 +595,7 @@ void draw(){
 __attribute__((constructor)) void init(){
     const char* path=getenv("ML_PLUGIN_DIR");
     if(path&&*path){plugin_dir()=path;report_path()=std::string(path)+"/samm-cleo-test.log";if(FILE* f=fopen(report_path().c_str(),"w"))fclose(f);}
-    log("SAMM CLEO ARM64 v1.2.0; bounded native SCM dispatch for original pack scripts.");
+    log("SAMM CLEO ARM64 v1.2.1; expanded native gameplay and widget opcode bridge.");
     void* game=dlopen("libGame.so",RTLD_NOW|RTLD_NOLOAD);
     void* loader=dlopen("libmodloader.so",RTLD_NOW|RTLD_NOLOAD);
     if(!game||!loader){log("BLOCKED: game or Mod Loader not loaded.");return;}
