@@ -55,6 +55,10 @@ public final class CleoFileAuditTest{
         if(!CleoFileAudit.inspect(area).valid)throw new AssertionError("native area");
         area[2]=2;
         if(CleoFileAudit.inspect(area).valid)throw new AssertionError("native area invalid output");
+        byte[] world={(byte)0xb6,1,4,8,(byte)0xc0,0,4,12,4,0,(byte)0xb7,1,0x4e,0};
+        if(!CleoFileAudit.inspect(world,true).valid||CleoFileAudit.inspect(world,false).valid)throw new AssertionError("manual world policy");
+        world[3]=20;
+        if(CleoFileAudit.inspect(world,true).valid)throw new AssertionError("weather range");
         byte[] many=new byte[8192];
         CleoFileAudit.Result limit=CleoFileAudit.inspect(many);
         if(limit.valid||!limit.report.contains("256 instrucciones"))throw new AssertionError("instruction cap");

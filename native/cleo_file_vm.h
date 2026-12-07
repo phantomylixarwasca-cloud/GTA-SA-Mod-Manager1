@@ -7,7 +7,7 @@
 
 namespace samm {
 constexpr size_t max_bytes=4096, max_ops=256, max_locals=32;
-enum class Kind { Nop, Wait, Platform, Area, Name, SetLocal, If, Greater, GreaterEqual, NotGreater, NotGreaterEqual, JumpFalse, Jump, MutexSet, MutexGet, End };
+enum class Kind { Nop, Wait, Platform, Area, Weather, ReleaseWeather, Time, Name, SetLocal, If, Greater, GreaterEqual, NotGreater, NotGreaterEqual, JumpFalse, Jump, MutexSet, MutexGet, End };
 struct Op { Kind kind; uint32_t arg; int32_t value=0; bool key_local=false,value_local=false; };
 struct IntOperand { int32_t value=0; bool local=false; };
 inline uint16_t u16(const uint8_t* p){return uint16_t(p[0])|(uint16_t(p[1])<<8);}
@@ -104,6 +104,17 @@ inline bool parse(const uint8_t* p,size_t n,std::vector<Op>& output,const char*&
                 tmp.push_back({Kind::MutexSet,static_cast<uint32_t>(first.value),second.value,first.local,second.local});
             else
                 tmp.push_back({Kind::MutexGet,static_cast<uint32_t>(first.value),second.value,false,second.local});
+        }else if(opcode==0x01b6||opcode==0x00c0){
+            IntOperand a,b;
+            if(!read_int(p,n,i,a)||a.local||a.value<0||a.value>(opcode==0x01b6?19:23)){
+                error="invalid weather/hour literal";return false;
+            }
+            if(opcode==0x00c0){
+                if(!read_int(p,n,i,b)||b.local||b.value<0||b.value>59){error="invalid minute literal";return false;}
+                tmp.push_back({Kind::Time,static_cast<uint32_t>(a.value),b.value});
+            }else tmp.push_back({Kind::Weather,static_cast<uint32_t>(a.value)});
+        }else if(opcode==0x01b7){
+            tmp.push_back({Kind::ReleaseWeather,0});
         }else if(opcode==0x0dd5||opcode==0x077e){
             if(n-i<3||p[i]!=3){error="get_platform requires local operand";return false;}
             const uint16_t local=u16(p+i+1);i+=3;
@@ -130,7 +141,8 @@ struct Vm {
     unsigned executed=0,branches=0,taken=0,mutex_reads=0,mutex_writes=0;uint64_t total_wait=0;
     MutexStore* shared=nullptr;
     bool (*read_area)(int32_t&)=nullptr;
-    unsigned native_reads=0;
+    unsigned native_reads=0,native_writes=0;
+    bool (*change_world)(Kind,uint32_t,int32_t)=nullptr;
     // A zero WAIT also yields until the next scheduler tick.
     void tick(uint64_t now){
         if(done)return;
@@ -148,6 +160,9 @@ struct Vm {
                     if(!read_area||native_reads>=16||!read_area(value)){fault=true;done=true;return;}
                     locals[op.arg]=value;++native_reads;break;
                 }
+                case Kind::Weather:case Kind::ReleaseWeather:case Kind::Time:
+                    if(!change_world||native_writes>=8||!change_world(op.kind,op.arg,op.value)){fault=true;done=true;return;}
+                    ++native_writes;break;
                 case Kind::If:or_mode=op.arg>=21;condition=!or_mode;break;
                 case Kind::Greater:case Kind::GreaterEqual:case Kind::NotGreater:case Kind::NotGreaterEqual:{
                     bool v=(op.kind==Kind::Greater||op.kind==Kind::NotGreater)?locals[op.arg]>op.value:locals[op.arg]>=op.value;

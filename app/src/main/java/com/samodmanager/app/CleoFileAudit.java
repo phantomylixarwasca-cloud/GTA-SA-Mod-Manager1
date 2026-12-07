@@ -79,7 +79,8 @@ final class CleoFileAudit {
         long value=(u(b[i+width-1])&128)!=0?bits-(1L<<(width*8)):bits;
         return new IntegerOperand((int)value,i+width,false);
     }
-    static Result inspect(byte[] b){
+    static Result inspect(byte[] b){return inspect(b,true);}
+    static Result inspect(byte[] b,boolean manual){
         StringBuilder report=new StringBuilder("Tamaño: ").append(b.length).append(" bytes\n");
         if(b.length<2||b.length>MAX_AUDIT_BYTES)return fail(report,b,0,"Tamaño fuera del límite de análisis");
         report.append("SHA-256: ").append(sha256(b)).append("\n");
@@ -97,6 +98,7 @@ final class CleoFileAudit {
             if(b.length-i<2)return fail(report,b,offset,"Opcode truncado");
             if(remaining==0&&!needBranch)entries.add(offset);
             int op=u16(b,i);i+=2;
+            if(!manual&&(op==0x01b6||op==0x01b7||op==0x00c0))return fail(report,b,offset,"Cambios de clima/hora solo permitidos en CSI manual");
             boolean cmp=op==0x0019||op==0x0029||op==0x8019||op==0x8029;
             if((remaining>0&&!cmp)||(needBranch&&remaining==0&&op!=0x004d)||(remaining==0&&cmp)||(!needBranch&&op==0x004d))
                 return fail(report,b,offset,"Secuencia IF no admitida");
@@ -156,6 +158,18 @@ final class CleoFileAudit {
                     i=second.end;
                     report.append(op==0x0ddc?"SET_MUTEX_VAR ":"GET_MUTEX_VAR ")
                         .append(first.value).append(first.local?"@ ":" ").append(second.value).append(second.local?"@":"").append("\n");break;
+                case 0x01b6:case 0x00c0:
+                    IntegerOperand world=intOperand(b,i);
+                    if(world==null||world.local||world.value<0||world.value>(op==0x01b6?19:23))
+                        return fail(report,b,offset,"Clima/hora requiere literal dentro de rango");
+                    i=world.end;
+                    if(op==0x00c0){
+                        IntegerOperand minute=intOperand(b,i);
+                        if(minute==null||minute.local||minute.value<0||minute.value>59)return fail(report,b,offset,"Minutos fuera de rango");
+                        i=minute.end;report.append("SET_TIME_OF_DAY ").append(world.value).append(":").append(minute.value).append("\n");
+                    }else report.append("FORCE_WEATHER_NOW ").append(world.value).append("\n");
+                    break;
+                case 0x01b7:report.append("RELEASE_WEATHER\n");break;
                 case 0x0dd5:case 0x077e:
                     if(b.length-i<3||u(b[i])!=3)return fail(report,b,offset,"GET_PLATFORM requiere variable local");
                     int local=u16(b,i+1);i+=3;

@@ -124,6 +124,11 @@ public final class CleoMenu {
         ArrayList<String> names=new ArrayList<>();
         names.add("Ejecutar prueba CSI (NOP)");
         names.add("Prueba nativa GTA: interior actual");
+        names.add("Clima soleado");
+        names.add("Lluvia");
+        names.add("Restaurar clima automatico");
+        names.add("Hora: mediodia");
+        names.add("Hora: medianoche");
         final boolean imported=new File(directory,"samm-import.csi").isFile();
         if(imported)names.add("Ejecutar CSI importado");
         final int fxtIndex=names.size();
@@ -141,11 +146,12 @@ public final class CleoMenu {
             Collections.sort(found);names.addAll(found);
         }
         dialog=new AlertDialog.Builder(a)
-            .setTitle("CLEO MENU · SAMM 1.0.5")
+            .setTitle("CLEO MENU · SAMM 1.0.6")
             .setItems(names.toArray(new String[0]),(d,which)->{
                 if(which==0){event(5);}
                 else if(which==1){event(7);}
-                else if(imported&&which==2){event(6);}
+                else if(which>=2&&which<=6){event(which+6);}
+                else if(imported&&which==7){event(6);}
                 else if(fxt&&which==fxtIndex){showFxt();}
                 else new AlertDialog.Builder(a).setTitle("CSI detectado")
                     .setMessage("La ejecución de scripts externos desde el menú todavía no está habilitada.")

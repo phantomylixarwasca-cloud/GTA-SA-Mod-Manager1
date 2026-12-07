@@ -69,6 +69,12 @@ int main(){
     Vm absent;assert(parse(area,sizeof area,absent.ops,err));absent.tick(0);assert(absent.done&&absent.fault);
     const uint8_t badArea[]={0x7e,0x07,2,0,0,0x4e,0};
     assert(!parse(badArea,sizeof badArea,out,err));
+    const uint8_t world[]={0xb6,1,4,8,0xc0,0,4,12,4,0,0xb7,1,0x4e,0};
+    Vm worldVm;assert(parse(world,sizeof world,worldVm.ops,err));
+    worldVm.change_world=[](Kind k,uint32_t a,int32_t v){return (k==Kind::Weather&&a==8)||(k==Kind::Time&&a==12&&v==0)||k==Kind::ReleaseWeather;};
+    worldVm.tick(0);assert(worldVm.done&&!worldVm.fault&&worldVm.native_writes==3);
+    Vm blocked;assert(parse(world,sizeof world,blocked.ops,err));blocked.tick(0);assert(blocked.fault);
+    const uint8_t badWorld[]={0xb6,1,4,20,0x4e,0};assert(!parse(badWorld,sizeof badWorld,out,err));
     const uint8_t zero[]={1,0,1,0,0,0,0,0x4e,0};
     Vm z;assert(parse(zero,sizeof zero,z.ops,err));z.tick(1);assert(!z.done);z.tick(1);assert(z.done);
 }

@@ -1135,7 +1135,7 @@ public class MainActivity extends Activity {
                 if(!lower.endsWith(".csa")&&!lower.endsWith(".csi")&&!lower.endsWith(".fxt"))throw new IOException("Selecciona CSA, CSI o FXT.");
                 final byte[] bytes;
                 try(InputStream in=getContentResolver().openInputStream(uri)){bytes=CleoFileAudit.read(in);}
-                CleoFileAudit.Result result=lower.endsWith(".fxt")?new CleoFileAudit.Result(false,CleoFileAudit.inspectFxt(bytes)):CleoFileAudit.inspect(bytes);
+                CleoFileAudit.Result result=lower.endsWith(".fxt")?new CleoFileAudit.Result(false,CleoFileAudit.inspectFxt(bytes)):CleoFileAudit.inspect(bytes,lower.endsWith(".csi"));
                 boolean csi=lower.endsWith(".csi");
                 boolean fxt=lower.endsWith(".fxt");
                 String report=filename+"\n"+result.report+(csi?"\n\nCSI: "+(result.valid?"instalación manual disponible en el menú CLEO.":"no ejecutable con el perfil actual."):"");
@@ -1163,7 +1163,7 @@ public class MainActivity extends Activity {
         boolean csi=type.equals("CSI"),fxt=type.equals("FXT");
         if(!getSharedPreferences(pref,MODE_PRIVATE).getString("token","").isEmpty()){toast("Retira el "+type+" importado antes de instalar otro.");return;}
         new AlertDialog.Builder(this).setTitle("Instalar "+type+" compatible")
-            .setMessage("Cierra GTA SA e instala el plugin CLEO 1.0.5. "+(fxt?"El diccionario se consultará desde el menú.":csi?"El script se ejecutará solo al seleccionarlo en el menú.":"El script se iniciará automáticamente una vez por sesión.")+" Intérprete limitado. No guardes la partida durante pruebas.")
+            .setMessage("Cierra GTA SA e instala el plugin CLEO 1.0.6. "+(fxt?"El diccionario se consultará desde el menú.":csi?"El script se ejecutará solo al seleccionarlo en el menú.":"El script se iniciará automáticamente una vez por sesión.")+" Intérprete limitado. No guardes la partida durante pruebas.")
             .setNegativeButton("Cancelar",null).setPositiveButton("Instalar",(d,w)->installImportedCleo(bytes,type)).show();
     }
     private void installImportedCleo(byte[] bytes,String type){

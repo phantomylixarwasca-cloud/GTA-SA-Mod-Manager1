@@ -132,7 +132,7 @@ public final class GameAccessService extends IGameAccess.Stub {
                         byte[] data=CleoFileAudit.read(in);
                         if(CleoFileAudit.FXT_TARGET.equals(name)){
                             if(!java.util.Arrays.equals(data,CleoFileAudit.normalizeFxt(data)))throw new IOException("FXT no normalizado.");
-                        }else if(!CleoFileAudit.inspect(data).valid)throw new IOException("CLEO incompatible; no instalado.");
+                        }else if(!CleoFileAudit.inspect(data,CleoFileAudit.CSI_TARGET.equals(name)).valid)throw new IOException("CLEO incompatible; no instalado.");
                     }
                     Path plugin=game.resolve("files").resolve(CleoTestPlugin.TARGET);
                     safeDirectory(plugin.getParent());

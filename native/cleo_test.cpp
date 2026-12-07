@@ -121,6 +121,7 @@ void mutex_probe(){
     else log("FAIL: MUTEX cross-VM probe.");
 }
 bool native_area_read(int32_t& result);
+bool native_world_change(samm::Kind kind,uint32_t arg,int32_t value);
 void native_area_probe();
 void menu_tick(){
     if(!completion_seen||plugin_dir().empty())return;
@@ -145,12 +146,25 @@ void menu_tick(){
         }else{log("FAIL: manual CSI parse.");samm_menu::notify("FAIL: CSI no validado");}
     }
     if(events&(1u<<7))native_area_probe();
+    struct Action { unsigned event; samm::Kind kind; uint32_t arg; int32_t value; const char* message; };
+    const Action actions[]={
+        {8,samm::Kind::Weather,0,0,"PASS: clima soleado"},
+        {9,samm::Kind::Weather,8,0,"PASS: lluvia"},
+        {10,samm::Kind::ReleaseWeather,0,0,"PASS: clima automatico"},
+        {11,samm::Kind::Time,12,0,"PASS: hora 12:00"},
+        {12,samm::Kind::Time,0,0,"PASS: hora 00:00"}
+    };
+    for(const auto& action:actions)if(events&(1u<<action.event)){
+        if(native_world_change(action.kind,action.arg,action.value))samm_menu::notify(action.message);
+        else samm_menu::notify("FAIL: accion GTA no confirmada");
+    }
     if(events&(1u<<6)){
         if(manual_running)samm_menu::notify("CSI en ejecución");
         else{
             manual_vm=samm::Vm{};
             manual_vm.shared=&session_mutex;
             manual_vm.read_area=&native_area_read;
+            manual_vm.change_world=&native_world_change;
             if(load_fixture("samm-import.csi",nullptr,0,manual_vm.ops)){
                 manual_running=true;manual_start=Clock::now();
                 log("CSI IMPORT: explicitly selected from CLEO menu.");
@@ -179,6 +193,7 @@ void file_tick(){
         mutex_probe();
         imported_vm.shared=&session_mutex;
         imported_vm.read_area=&native_area_read;
+        // World-changing opcodes are manual-only; never apply them at session start.
         file_vm.shared=&session_mutex;
         std::vector<samm::Op> interactive;
         if(load_fixture("samm-probe.csi",fixture_csi,sizeof(fixture_csi),interactive))
@@ -396,6 +411,27 @@ void native_area_probe(){
         char msg[128];snprintf(msg,sizeof(msg),"PASS: GTA interior actual = %d",value);samm_menu::notify(msg);
     }else samm_menu::notify("FAIL: resultado nativo no confirmado");
 }
+// Only fixed, known opcodes with bounded literal operands enter the game VM.
+bool native_world_change(samm::Kind kind,uint32_t arg,int32_t value){
+    alignas(16) static uint8_t buf[8]={};
+    size_t consumed=0;uint16_t opcode=0;
+    if(kind==samm::Kind::Weather&&arg<=19){opcode=0x01b6;buf[2]=4;buf[3]=static_cast<uint8_t>(arg);consumed=4;}
+    else if(kind==samm::Kind::ReleaseWeather){opcode=0x01b7;consumed=2;}
+    else if(kind==samm::Kind::Time&&arg<=23&&value>=0&&value<=59){opcode=0x00c0;buf[2]=4;buf[3]=static_cast<uint8_t>(arg);buf[4]=4;buf[5]=static_cast<uint8_t>(value);consumed=6;}
+    else return false;
+    if(!completion_seen||!start_script||!original_command||!active||!idle||!*idle)return false;
+    buf[0]=static_cast<uint8_t>(opcode);buf[1]=static_cast<uint8_t>(opcode>>8);
+    buf[consumed]=0x4e;buf[consumed+1]=0;
+    void* s=start_script(buf);
+    if(!s||*active!=s||*idle==s||read_ip(s)!=buf){log("WORLD: thread not confirmed.");return false;}
+    original_command(s);
+    if(*idle==s||*active!=s){log("WORLD: thread unexpectedly changed.");return false;}
+    const bool advanced=read_ip(s)==buf+consumed;
+    write_ip(s,terminate);original_command(s);
+    const bool ok=advanced&&*idle==s;
+    char msg[160];snprintf(msg,sizeof(msg),"%s: native world opcode %04X arg=%u value=%d; dispatcher/IP/termination.",ok?"PASS":"FAIL",unsigned(opcode),arg,value);log(msg);
+    return ok;
+}
 void draw(){
     if(original_draw)original_draw();
     if(attempted.load()){
@@ -443,7 +479,7 @@ void draw(){
 __attribute__((constructor)) void init(){
     const char* path=getenv("ML_PLUGIN_DIR");
     if(path&&*path){plugin_dir()=path;report_path()=std::string(path)+"/samm-cleo-test.log";if(FILE* f=fopen(report_path().c_str(),"w"))fclose(f);}
-    log("SAMM CLEO ARM64 v1.0.5; external script native area bridge and FXT menu dictionary.");
+    log("SAMM CLEO ARM64 v1.0.6; manual native weather/time actions and CSI support.");
     void* game=dlopen("libGame.so",RTLD_NOW|RTLD_NOLOAD);
     void* loader=dlopen("libmodloader.so",RTLD_NOW|RTLD_NOLOAD);
     if(!game||!loader){log("BLOCKED: game or Mod Loader not loaded.");return;}
