@@ -8,6 +8,8 @@ final class CleoFileAudit {
     static final int MAX_BYTES=4096; // execution/installation limit, mirrored by C++
     static final int MAX_AUDIT_BYTES=16*1024*1024; // analysis only
     static final String TARGET="modloader/samm-cleo-test/samm-import.csa";
+    static final String CSI_TARGET="modloader/samm-cleo-test/samm-import.csi";
+    static boolean isTarget(String name){return TARGET.equals(name)||CSI_TARGET.equals(name);}
     static final class Result {
         final boolean valid; final String report;
         Result(boolean valid,String report){this.valid=valid;this.report=report;}

@@ -17,7 +17,7 @@ import java.util.Collections;
 import java.util.Locale;
 import java.util.Map;
 
-/** First in-process UI prototype. Only the known diagnostic CSI is executable. */
+/** In-process menu for the diagnostic and one validated imported CSI slot. */
 public final class CleoMenu {
     private static native void event(int code);
     private static final Handler MAIN=new Handler(Looper.getMainLooper());
@@ -75,6 +75,16 @@ public final class CleoMenu {
             event(1);
         }catch(Throwable e){android.util.Log.w("SAMM-CLEO","Menu activity unavailable",e);event(2);}
     }
+    public static void showResult(String message){
+        MAIN.post(()->{
+            Activity a=attached;
+            if(a!=null&&!a.isFinishing()&&!a.isDestroyed()){
+                button.setText(message.startsWith("PASS")?"CLEO OK":"CLEO");
+                android.widget.Toast.makeText(a,message,android.widget.Toast.LENGTH_LONG).show();
+                MAIN.postDelayed(()->{if(button!=null)button.setText("CLEO");},4000);
+            }
+        });
+    }
     private static void open(){
         Activity a=attached;
         if(a==null||a.isFinishing()||a.isDestroyed())return;
@@ -82,21 +92,24 @@ public final class CleoMenu {
         event(4);
         ArrayList<String> names=new ArrayList<>();
         names.add("Ejecutar prueba CSI (NOP)");
+        final boolean imported=new File(directory,"samm-import.csi").isFile();
+        if(imported)names.add("Ejecutar CSI importado");
         File[] files=new File(directory).listFiles();
         if(files!=null){
             ArrayList<String> found=new ArrayList<>();
             for(File f:files){
                 String n=f.getName();
-                if(n.equals("samm-probe.csi")||!n.toLowerCase(Locale.ROOT).endsWith(".csi")||!f.isFile())continue;
+                if(n.equals("samm-probe.csi")||n.equals("samm-import.csi")||!n.toLowerCase(Locale.ROOT).endsWith(".csi")||!f.isFile())continue;
                 found.add(n+" · solo listado");
                 if(found.size()>=32)break;
             }
             Collections.sort(found);names.addAll(found);
         }
         dialog=new AlertDialog.Builder(a)
-            .setTitle("CLEO MENU · SAMM 1.0.1")
+            .setTitle("CLEO MENU · SAMM 1.0.2")
             .setItems(names.toArray(new String[0]),(d,which)->{
-                if(which==0){event(5);android.widget.Toast.makeText(a,"Prueba CSI solicitada",android.widget.Toast.LENGTH_SHORT).show();}
+                if(which==0){event(5);}
+                else if(imported&&which==1){event(6);}
                 else new AlertDialog.Builder(a).setTitle("CSI detectado")
                     .setMessage("La ejecución de scripts externos desde el menú todavía no está habilitada.")
                     .setPositiveButton("Cerrar",null).show();

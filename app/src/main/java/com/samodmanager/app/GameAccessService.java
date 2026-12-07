@@ -85,7 +85,7 @@ public final class GameAccessService extends IGameAccess.Stub {
         return out.toString();
     }
     private static boolean allowed(String name){
-        return CleoTestPlugin.TARGET.equals(name)||CleoFileAudit.TARGET.equals(name)||name.matches("modloader/samm-[0-9a-f-]{36}/(models/[a-z0-9_\\-]{1,19}\\.dff|textures/[a-z0-9_]{1,32}\\.png)")||
+        return CleoTestPlugin.TARGET.equals(name)||CleoFileAudit.isTarget(name)||name.matches("modloader/samm-[0-9a-f-]{36}/(models/[a-z0-9_\\-]{1,19}\\.dff|textures/[a-z0-9_]{1,32}\\.png)")||
             name.matches("anim/(anim|cuts)\\.img")||
             name.matches("texdb/(gta3|gta_int|player|cutscene)\\.img")||
             name.matches("texdb/(gta3|gta_int|player|cutscene|txd)(/(gta3|gta_int|player|cutscene|txd))?\\.(txt|(dxt|etc|pvr)\\.(dat|toc|tmb))");
@@ -114,7 +114,7 @@ public final class GameAccessService extends IGameAccess.Stub {
                 String name=input.readUTF();long size=input.readLong();
                 if(!allowed(name)||!seen.add(name)||size<=0||size>MAX_DAT)
                     throw new IOException("Recurso no permitido: "+name);
-                if(CleoFileAudit.TARGET.equals(name)&&size>CleoFileAudit.MAX_BYTES)throw new IOException("CSA demasiado grande.");
+                if(CleoFileAudit.isTarget(name)&&size>CleoFileAudit.MAX_BYTES)throw new IOException("CLEO demasiado grande.");
                 received=Math.addExact(received,size);if(received>declared)throw new IOException("Transferencia supera tamaño declarado.");
                 if(stage.toFile().getUsableSpace()<size)throw new IOException("Almacenamiento insuficiente.");
                 File output=stage.resolve(i+".bin").toFile();
@@ -126,17 +126,17 @@ public final class GameAccessService extends IGameAccess.Stub {
                     if(!CleoTestPlugin.isArm64(output))throw new IOException("Plugin de prueba no es ARM64.");
                     if(Files.exists(game.resolve("files").resolve(name),LinkOption.NOFOLLOW_LINKS))throw new IOException("Retira primero la prueba CLEO existente.");
                 }
-                if(CleoFileAudit.TARGET.equals(name)){
-                    if(count!=1||size>CleoFileAudit.MAX_BYTES)throw new IOException("CSA fuera de límites.");
+                if(CleoFileAudit.isTarget(name)){
+                    if(count!=1||size>CleoFileAudit.MAX_BYTES)throw new IOException("CLEO fuera de límites.");
                     try(InputStream in=new FileInputStream(output)){
-                        if(!CleoFileAudit.inspect(CleoFileAudit.read(in)).valid)throw new IOException("CSA incompatible; no instalado.");
+                        if(!CleoFileAudit.inspect(CleoFileAudit.read(in)).valid)throw new IOException("CLEO incompatible; no instalado.");
                     }
                     Path plugin=game.resolve("files").resolve(CleoTestPlugin.TARGET);
                     safeDirectory(plugin.getParent());
                     if(!Files.isRegularFile(plugin,LinkOption.NOFOLLOW_LINKS)||!CleoTestPlugin.isArm64(plugin.toFile()))
-                        throw new IOException("Instala el plugin CLEO antes de importar el CSA.");
+                        throw new IOException("Instala el plugin CLEO antes de importar el script.");
                     if(Files.exists(game.resolve("files").resolve(name),LinkOption.NOFOLLOW_LINKS))
-                        throw new IOException("Retira el CSA anterior; no se sobrescribirá.");
+                        throw new IOException("Retira el script anterior; no se sobrescribirá.");
                 }
                 ModPackInstallPlan.InstallItem item=new ModPackInstallPlan.InstallItem(name,name,"main","GRAPHICS",size);
                 items.add(new ModPackInstaller.StagedItem(item,output));

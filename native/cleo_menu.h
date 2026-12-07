@@ -15,12 +15,22 @@ namespace samm_menu {
 using EnvGetter=JNIEnv*(*)();
 inline EnvGetter get_env=nullptr;
 inline std::atomic<unsigned> events{0};
+inline jclass menu_class=nullptr;
+inline jmethodID result_method=nullptr;
 inline void JNICALL event(JNIEnv*,jclass,jint code){
-    if(code>=1&&code<=5)events.fetch_or(1u<<static_cast<unsigned>(code),std::memory_order_release);
+    if(code>=1&&code<=6)events.fetch_or(1u<<static_cast<unsigned>(code),std::memory_order_release);
 }
 inline bool failed(JNIEnv* e){
     if(!e->ExceptionCheck())return false;
     e->ExceptionDescribe();e->ExceptionClear();return true;
+}
+inline void notify(const char* message){
+    JNIEnv* e=get_env?get_env():nullptr;
+    if(!e||!menu_class||!result_method)return;
+    jstring text=e->NewStringUTF(message);
+    if(failed(e)||!text)return;
+    e->CallStaticVoidMethod(menu_class,result_method,text);
+    failed(e);e->DeleteLocalRef(text);
 }
 inline bool install(const std::string& dir){
     JNIEnv* e=get_env?get_env():nullptr;
@@ -55,11 +65,16 @@ inline bool install(const std::string& dir){
         if(failed(e)||registered!=0)break;
         jmethodID start=e->GetStaticMethodID(klass,"install","(Ljava/lang/String;)V");
         if(failed(e)||!start)break;
+        result_method=e->GetStaticMethodID(klass,"showResult","(Ljava/lang/String;)V");
+        if(failed(e)||!result_method)break;
+        menu_class=static_cast<jclass>(e->NewGlobalRef(klass));
+        if(failed(e)||!menu_class)break;
         jstring path=e->NewStringUTF(dir.c_str());
         if(failed(e)||!path)break;
         e->CallStaticVoidMethod(klass,start,path);
         ok=!failed(e);
     }while(false);
+    if(!ok&&menu_class){e->DeleteGlobalRef(menu_class);menu_class=nullptr;result_method=nullptr;}
     e->PopLocalFrame(nullptr);return ok;
 }
 }

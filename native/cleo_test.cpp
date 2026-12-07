@@ -50,7 +50,9 @@ std::atomic<bool> attempted{false};
 std::string& report_path(){static std::string value;return value;}
 std::string& plugin_dir(){static std::string value;return value;}
 samm::Vm file_vm;
-bool menu_requested=false;
+bool menu_requested=false,manual_running=false;
+samm::Vm manual_vm;
+Clock::time_point manual_start{};
 samm::MutexStore session_mutex;
 bool imported_started=false,imported_running=false;
 samm::Vm imported_vm;
@@ -134,10 +136,36 @@ void menu_tick(){
         samm::Vm selected;const char* error=nullptr;
         if(samm::parse(fixture_csi,sizeof fixture_csi,selected.ops,error)){
             selected.tick(0);
-            if(selected.done&&!selected.fault&&selected.nops==1)
+            if(selected.done&&!selected.fault&&selected.nops==1){
                 log("PASS: manual CSI selection executed NOP and TERMINATE.");
-            else log("FAIL: manual CSI execution.");
-        }else log("FAIL: manual CSI parse.");
+                samm_menu::notify("PASS: prueba CSI completada");
+            }else{log("FAIL: manual CSI execution.");samm_menu::notify("FAIL: prueba CSI");}
+        }else{log("FAIL: manual CSI parse.");samm_menu::notify("FAIL: CSI no validado");}
+    }
+    if(events&(1u<<6)){
+        if(manual_running)samm_menu::notify("CSI en ejecución");
+        else{
+            manual_vm=samm::Vm{};
+            manual_vm.shared=&session_mutex;
+            if(load_fixture("samm-import.csi",nullptr,0,manual_vm.ops)){
+                manual_running=true;manual_start=Clock::now();
+                log("CSI IMPORT: explicitly selected from CLEO menu.");
+            }else samm_menu::notify("FAIL: CSI ausente o incompatible");
+        }
+    }
+    if(manual_running){
+        const auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-manual_start).count();
+        manual_vm.tick(static_cast<uint64_t>(ms));
+        if(manual_vm.done||ms>45000){
+            manual_running=false;
+            if(manual_vm.fault||!manual_vm.done){
+                log("CSI IMPORT STOPPED: execution budget exceeded.");
+                samm_menu::notify("FAIL: CSI detenido por límite");
+            }else{
+                char msg[256];snprintf(msg,sizeof(msg),"PASS: IMPORT CSI TERMINATE; 0@=%d 1@=%d steps=%u WAIT=%u wall_ms=%lld.",manual_vm.locals[0],manual_vm.locals[1],manual_vm.executed,manual_vm.yields,static_cast<long long>(ms));log(msg);
+                char result[128];snprintf(result,sizeof(result),"PASS: CSI completado | 0@=%d | 1@=%d",manual_vm.locals[0],manual_vm.locals[1]);samm_menu::notify(result);
+            }
+        }
     }
 }
 void file_tick(){
@@ -149,7 +177,7 @@ void file_tick(){
         file_vm.shared=&session_mutex;
         std::vector<samm::Op> interactive;
         if(load_fixture("samm-probe.csi",fixture_csi,sizeof(fixture_csi),interactive))
-            log("CSI validated; manual activation not implemented, not executed.");
+            log("CSI fixture validated; awaits explicit menu selection.");
         if(!load_fixture("samm-flow-probe.csa",fixture_csa,sizeof(fixture_csa),file_vm.ops))return;
         file_running=true;file_started=Clock::now();
         log("CSA autostart: isolated allowlist interpreter on game scheduler; no external bytecode passed to native VM.");
@@ -366,7 +394,7 @@ void draw(){
 __attribute__((constructor)) void init(){
     const char* path=getenv("ML_PLUGIN_DIR");
     if(path&&*path){plugin_dir()=path;report_path()=std::string(path)+"/samm-cleo-test.log";if(FILE* f=fopen(report_path().c_str(),"w"))fclose(f);}
-    log("SAMM CLEO ARM64 v1.0.1 prototype; bounded CSA runner and manual CSI menu probe.");
+    log("SAMM CLEO ARM64 v1.0.2; bounded CSA runner and manual imported CSI.");
     void* game=dlopen("libGame.so",RTLD_NOW|RTLD_NOLOAD);
     void* loader=dlopen("libmodloader.so",RTLD_NOW|RTLD_NOLOAD);
     if(!game||!loader){log("BLOCKED: game or Mod Loader not loaded.");return;}
