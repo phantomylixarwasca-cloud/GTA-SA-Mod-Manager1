@@ -85,7 +85,7 @@ public final class GameAccessService extends IGameAccess.Stub {
         return out.toString();
     }
     private static boolean allowed(String name){
-        return CleoTestPlugin.TARGET.equals(name)||CleoFileAudit.isTarget(name)||name.matches("modloader/samm-[0-9a-f-]{36}/(models/[a-z0-9_\\-]{1,19}\\.dff|textures/[a-z0-9_]{1,32}\\.png)")||
+        return CleoTestPlugin.TARGET.equals(name)||CleoFileAudit.isTarget(name)||CleoPack.targetOk(name)||name.matches("modloader/samm-[0-9a-f-]{36}/(models/[a-z0-9_\\-]{1,19}\\.dff|textures/[a-z0-9_]{1,32}\\.png)")||
             name.matches("anim/(anim|cuts)\\.img")||
             name.matches("texdb/(gta3|gta_int|player|cutscene)\\.img")||
             name.matches("texdb/(gta3|gta_int|player|cutscene|txd)(/(gta3|gta_int|player|cutscene|txd))?\\.(txt|(dxt|etc|pvr)\\.(dat|toc|tmb))");
@@ -107,13 +107,25 @@ public final class GameAccessService extends IGameAccess.Stub {
             long needed=Math.addExact(Math.multiplyExact(declared,2),64L*1024*1024);
             long free=stage.toFile().getUsableSpace();
             if(free<needed)throw new IOException("Espacio insuficiente antes de instalar. Libre: "+free+" bytes; requerido temporal: "+needed+" bytes.");
-            long received=0;
+            long received=0;boolean packTransfer=false;Set<String> packNames=new HashSet<>();
             Set<String> seen=new HashSet<>();List<ModPackInstaller.StagedItem> items=new ArrayList<>();
             byte[] buffer=new byte[262144];
             for(int i=0;i<count;i++){
                 String name=input.readUTF();long size=input.readLong();
                 if(!allowed(name)||!seen.add(name)||size<=0||size>MAX_DAT)
                     throw new IOException("Recurso no permitido: "+name);
+                boolean packItem=CleoPack.targetOk(name);
+                if(i==0)packTransfer=packItem;
+                if(packTransfer!=packItem)throw new IOException("No mezclar paquete CLEO y otros recursos");
+                if(packItem){
+                    if(count>CleoPack.MAX_FILES||declared>CleoPack.MAX_TOTAL||size>CleoPack.MAX_FILE||!packNames.add(name.toLowerCase(java.util.Locale.ROOT)))
+                        throw new IOException("Paquete CLEO fuera de limites");
+                    Path plugin=game.resolve("files").resolve(CleoTestPlugin.TARGET);
+                    safeDirectory(plugin.getParent());
+                    if(!Files.isRegularFile(plugin,LinkOption.NOFOLLOW_LINKS)||!CleoTestPlugin.isArm64(plugin.toFile()))
+                        throw new IOException("Instala primero el plugin CLEO");
+                    if(Files.exists(game.resolve("files").resolve(name),LinkOption.NOFOLLOW_LINKS))throw new IOException("Archivo del paquete existente; no se sobrescribe");
+                }
                 if(CleoFileAudit.isTarget(name)&&size>CleoFileAudit.targetLimit(name))throw new IOException("CLEO demasiado grande.");
                 received=Math.addExact(received,size);if(received>declared)throw new IOException("Transferencia supera tamaño declarado.");
                 if(stage.toFile().getUsableSpace()<size)throw new IOException("Almacenamiento insuficiente.");

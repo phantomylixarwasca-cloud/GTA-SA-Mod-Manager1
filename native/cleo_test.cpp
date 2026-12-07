@@ -158,14 +158,15 @@ void menu_tick(){
         if(native_world_change(action.kind,action.arg,action.value))samm_menu::notify(action.message);
         else samm_menu::notify("FAIL: accion GTA no confirmada");
     }
-    if(events&(1u<<6)){
+    std::string selected_pack=samm_menu::takeSelection();
+    if((events&(1u<<6))||!selected_pack.empty()){
         if(manual_running)samm_menu::notify("CSI en ejecución");
         else{
             manual_vm=samm::Vm{};
             manual_vm.shared=&session_mutex;
             manual_vm.read_area=&native_area_read;
             manual_vm.change_world=&native_world_change;
-            if(load_fixture("samm-import.csi",nullptr,0,manual_vm.ops)){
+            if(load_fixture(selected_pack.empty()?"samm-import.csi":selected_pack.c_str(),nullptr,0,manual_vm.ops)){
                 manual_running=true;manual_start=Clock::now();
                 log("CSI IMPORT: explicitly selected from CLEO menu.");
             }else samm_menu::notify("FAIL: CSI ausente o incompatible");
@@ -479,7 +480,7 @@ void draw(){
 __attribute__((constructor)) void init(){
     const char* path=getenv("ML_PLUGIN_DIR");
     if(path&&*path){plugin_dir()=path;report_path()=std::string(path)+"/samm-cleo-test.log";if(FILE* f=fopen(report_path().c_str(),"w"))fclose(f);}
-    log("SAMM CLEO ARM64 v1.0.7; same-window touch menu, manual native weather/time and CSI support.");
+    log("SAMM CLEO ARM64 v1.1.0; full pack catalog and validated manual CSI execution.");
     void* game=dlopen("libGame.so",RTLD_NOW|RTLD_NOLOAD);
     void* loader=dlopen("libmodloader.so",RTLD_NOW|RTLD_NOLOAD);
     if(!game||!loader){log("BLOCKED: game or Mod Loader not loaded.");return;}

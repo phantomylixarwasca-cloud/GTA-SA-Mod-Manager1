@@ -27,7 +27,7 @@ import org.json.*;
 
 public class MainActivity extends Activity {
     private static final String GAME = "com.rockstargames.gtasa";
-    private static final int PICK = 100, EXPORT_SAVE = 101, IMPORT_SAVE = 102, PICK_LOADER = 103, EXPORT_LOADER = 104, PICK_CLEO = 105;
+    private static final int PICK = 100, EXPORT_SAVE = 101, IMPORT_SAVE = 102, PICK_LOADER = 103, EXPORT_LOADER = 104, PICK_CLEO = 105, PICK_CLEO_PACK = 106;
     private Uri pendingLoader;
     private static final int BG = 0xff101418, PANEL = 0xff20282e, ACCENT = 0xffa6e47a, MUTED = 0xffb1bfc7;
     private LinearLayout root, catalog;
@@ -160,6 +160,8 @@ public class MainActivity extends Activity {
         add(loaderPanel,button("Diagnosticar motor CLEO ARM64 (solo lectura)",()->probeCleoAbi()));
         add(loaderPanel,button("Instalar prueba nativa CLEO ARM64",()->confirmCleoTest()));
         add(loaderPanel,button("Analizar / importar CSA, CSI o FXT",()->pickCleoFile()));
+        add(loaderPanel,button("Importar paquete CLEO ZIP completo",()->pickCleoPack()));
+        add(loaderPanel,button("Retirar paquete CLEO",()->removeImportedCleo("PACK")));
         add(loaderPanel,button("Retirar CSA importado",()->removeImportedCleo("CSA")));
         add(loaderPanel,button("Retirar CSI importado",()->removeImportedCleo("CSI")));
         add(loaderPanel,button("Retirar FXT importado",()->removeImportedCleo("FXT")));
@@ -1122,6 +1124,60 @@ public class MainActivity extends Activity {
             }catch(Exception e){showSaveOperationResult("CLEO no confirmado",result);}
         });
     }
+    private void pickCleoPack(){
+        Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivityForResult(intent,PICK_CLEO_PACK);
+    }
+    private void auditCleoPack(Uri uri){
+        if(!getSharedPreferences("cleo_pack_import",MODE_PRIVATE).getString("token","").isEmpty()){
+            toast("Retira el paquete anterior antes de importar otro.");return;
+        }
+        runBusy("Analizando paquete CLEO",()->{
+            try{
+                final java.util.Map<String,byte[]> pack;
+                try(InputStream in=getContentResolver().openInputStream(uri)){pack=CleoPack.readZip(in);}
+                StringBuilder report=new StringBuilder("Archivos originales: ").append(pack.size()).append("\n");
+                for(java.util.Map.Entry<String,byte[]> e:pack.entrySet())
+                    report.append(e.getKey()).append(" · ").append(e.getValue().length).append(" bytes · ").append(CleoPack.status(e.getKey(),e.getValue())).append("\n");
+                report.append("\nSe conservan todos los archivos. Los CSI compatibles se pueden ejecutar manualmente. Los CSA y los scripts incompatibles quedan almacenados, sin autoarranque.");
+                runOnUiThread(()->new AlertDialog.Builder(this).setTitle("Paquete CLEO completo").setMessage(report.toString())
+                    .setNeutralButton("Copiar",(d,w)->copyToClipboard("Paquete CLEO",report.toString()))
+                    .setNegativeButton("Cancelar",null).setPositiveButton("Instalar todos",(d,w)->installCleoPack(pack)).show());
+            }catch(Exception e){runOnUiThread(()->showSaveOperationResult("Paquete no importado",String.valueOf(e.getMessage())));}
+        });
+    }
+    private void installCleoPack(java.util.Map<String,byte[]> pack){
+        ProgressWindow window=beginProgress("Instalando paquete CLEO");
+        if(window==null)return;
+        getAccessController().execute((api,user)->{
+            android.os.ParcelFileDescriptor[] pipe=android.os.ParcelFileDescriptor.createPipe();
+            java.util.concurrent.atomic.AtomicReference<Exception> error=new java.util.concurrent.atomic.AtomicReference<>();
+            Thread sender=new Thread(()->{
+                try(DataOutputStream out=new DataOutputStream(new android.os.ParcelFileDescriptor.AutoCloseOutputStream(pipe[1]))){
+                    long total=0;for(byte[] b:pack.values())total+=b.length;
+                    out.writeInt(pack.size());out.writeLong(total);
+                    for(java.util.Map.Entry<String,byte[]> e:pack.entrySet()){
+                        out.writeUTF(CleoPack.target(e.getKey()));out.writeLong(e.getValue().length);out.write(e.getValue());
+                    }
+                }catch(Exception e){error.set(e);}
+            },"samm-cleo-pack");sender.start();
+            String result;
+            try{result=api.installGraphics(user,pipe[0],new IOperationProgress.Stub(){
+                @Override public void update(String phase,long done,long total){window.update(phase,done,total);}
+            });}finally{try{pipe[0].close();}catch(IOException ignored){}sender.join();}
+            if(error.get()!=null&&!result.contains("\"error\""))throw error.get();
+            return result;
+        },result->{
+            endProgress(window);
+            try{
+                JSONObject record=new JSONObject(result);
+                if(record.has("error"))throw new IOException(record.getString("error"));
+                getSharedPreferences("cleo_pack_import",MODE_PRIVATE).edit().putString("token",record.getString("token")).apply();
+                showSaveOperationResult("Paquete CLEO instalado",pack.size()+" archivos conservados. Abre GTA y pulsa CLEO → Paquete de mods. No se habilitan opcodes desconocidos.");
+            }catch(Exception e){showSaveOperationResult("Paquete no confirmado",result);}
+        });
+    }
     private void pickCleoFile(){
         Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
@@ -1159,15 +1215,15 @@ public class MainActivity extends Activity {
         });
     }
     private void confirmImportedCleo(byte[] bytes,String type){
-        String pref=type.equals("FXT")?"cleo_fxt_import":type.equals("CSI")?"cleo_csi_import":"cleo_import";
+        String pref=type.equals("PACK")?"cleo_pack_import":type.equals("FXT")?"cleo_fxt_import":type.equals("CSI")?"cleo_csi_import":"cleo_import";
         boolean csi=type.equals("CSI"),fxt=type.equals("FXT");
         if(!getSharedPreferences(pref,MODE_PRIVATE).getString("token","").isEmpty()){toast("Retira el "+type+" importado antes de instalar otro.");return;}
         new AlertDialog.Builder(this).setTitle("Instalar "+type+" compatible")
-            .setMessage("Cierra GTA SA e instala el plugin CLEO 1.0.7. "+(fxt?"El diccionario se consultará desde el menú.":csi?"El script se ejecutará solo al seleccionarlo en el menú.":"El script se iniciará automáticamente una vez por sesión.")+" Intérprete limitado. No guardes la partida durante pruebas.")
+            .setMessage("Cierra GTA SA e instala el plugin CLEO 1.1.0. "+(fxt?"El diccionario se consultará desde el menú.":csi?"El script se ejecutará solo al seleccionarlo en el menú.":"El script se iniciará automáticamente una vez por sesión.")+" Intérprete limitado. No guardes la partida durante pruebas.")
             .setNegativeButton("Cancelar",null).setPositiveButton("Instalar",(d,w)->installImportedCleo(bytes,type)).show();
     }
     private void installImportedCleo(byte[] bytes,String type){
-        String pref=type.equals("FXT")?"cleo_fxt_import":type.equals("CSI")?"cleo_csi_import":"cleo_import";
+        String pref=type.equals("PACK")?"cleo_pack_import":type.equals("FXT")?"cleo_fxt_import":type.equals("CSI")?"cleo_csi_import":"cleo_import";
         boolean csi=type.equals("CSI"),fxt=type.equals("FXT");
         ProgressWindow window=beginProgress("Instalando "+type+" compatible");
         if(window==null)return;
@@ -1196,7 +1252,7 @@ public class MainActivity extends Activity {
         });
     }
     private void removeImportedCleo(String type){
-        String pref=type.equals("FXT")?"cleo_fxt_import":type.equals("CSI")?"cleo_csi_import":"cleo_import";
+        String pref=type.equals("PACK")?"cleo_pack_import":type.equals("FXT")?"cleo_fxt_import":type.equals("CSI")?"cleo_csi_import":"cleo_import";
         boolean csi=type.equals("CSI"),fxt=type.equals("FXT");
         String token=getSharedPreferences(pref,MODE_PRIVATE).getString("token","");
         if(token.isEmpty()){toast("No hay registro local de "+type+" importado; no se borrará nada.");return;}
@@ -1290,6 +1346,10 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==PICK_CLEO_PACK){
+            if(result==RESULT_OK&&data!=null&&data.getData()!=null)auditCleoPack(data.getData());
+            return;
+        }
         if(request==PICK_CLEO){
             if(result==RESULT_OK&&data!=null&&data.getData()!=null)auditCleoFile(data.getData());
             return;

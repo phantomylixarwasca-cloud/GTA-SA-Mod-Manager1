@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <mutex>
 
 #ifndef SAMM_MENU_DEX
 #error SAMM_MENU_DEX not set
@@ -15,6 +16,23 @@ namespace samm_menu {
 using EnvGetter=JNIEnv*(*)();
 inline EnvGetter get_env=nullptr;
 inline std::atomic<unsigned> events{0};
+inline std::mutex selection_lock;
+inline std::string selection;
+inline jboolean JNICALL selectPack(JNIEnv* env,jclass,jstring name){
+    if(!name)return JNI_FALSE;
+    const char* chars=env->GetStringUTFChars(name,nullptr);
+    if(!chars)return JNI_FALSE;
+    std::string s(chars);env->ReleaseStringUTFChars(name,chars);
+    if(s.size()<14||s.size()>110||s.compare(0,5,"pack-")||s.substr(s.size()-9)!=".csi.samm"||s.find("..")!=std::string::npos)return JNI_FALSE;
+    for(unsigned char ch:s)if(!((ch>='a'&&ch<='z')||(ch>='A'&&ch<='Z')||(ch>='0'&&ch<='9')||ch==' '||ch=='_'||ch=='+'||ch=='-'||ch=='.'))return JNI_FALSE;
+    std::lock_guard<std::mutex> guard(selection_lock);
+    if(!selection.empty())return JNI_FALSE;
+    selection=s;return JNI_TRUE;
+}
+inline std::string takeSelection(){
+    std::lock_guard<std::mutex> guard(selection_lock);
+    std::string s;selection.swap(s);return s;
+}
 inline jclass menu_class=nullptr;
 inline jmethodID result_method=nullptr;
 inline void JNICALL event(JNIEnv*,jclass,jint code){
@@ -60,8 +78,11 @@ inline bool install(const std::string& dir){
         if(failed(e)||!name)break;
         jclass klass=static_cast<jclass>(e->CallObjectMethod(loader,load,name));
         if(failed(e)||!klass)break;
-        JNINativeMethod method{const_cast<char*>("event"),const_cast<char*>("(I)V"),reinterpret_cast<void*>(&event)};
-        const int registered=e->RegisterNatives(klass,&method,1);
+        JNINativeMethod methods[]={
+            {const_cast<char*>("event"),const_cast<char*>("(I)V"),reinterpret_cast<void*>(&event)},
+            {const_cast<char*>("selectPack"),const_cast<char*>("(Ljava/lang/String;)Z"),reinterpret_cast<void*>(&selectPack)}
+        };
+        const int registered=e->RegisterNatives(klass,methods,2);
         if(failed(e)||registered!=0)break;
         jmethodID start=e->GetStaticMethodID(klass,"install","(Ljava/lang/String;)V");
         if(failed(e)||!start)break;

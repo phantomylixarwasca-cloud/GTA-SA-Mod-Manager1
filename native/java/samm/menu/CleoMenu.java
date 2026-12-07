@@ -24,6 +24,7 @@ import java.util.Map;
 /** In-process menu for the diagnostic and one validated imported CSI slot. */
 public final class CleoMenu {
     private static native void event(int code);
+    private static native boolean selectPack(String filename);
     private static final Handler MAIN=new Handler(Looper.getMainLooper());
     private static Activity attached;
     private static Button button;
@@ -167,21 +168,22 @@ public final class CleoMenu {
             },3500);
         });
     }
-    private static void showFxt(){
+    private static void showFxt(){showFxt(new File(directory,"samm-import.fxt"),false);}
+    private static void showFxt(File f,boolean pack){
         Activity a=attached;
         if(a==null||a.isFinishing()||a.isDestroyed())return;
         try{
-            File f=new File(directory,"samm-import.fxt");
-            if(!f.isFile()||f.length()>65536)throw new java.io.IOException("FXT ausente o supera 64 KiB");
+            if(!f.isFile()||f.length()>(pack?com.samodmanager.app.CleoPack.MAX_FILE:65536))throw new java.io.IOException("FXT ausente o supera 64 KiB");
             java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
             try(java.io.InputStream in=new java.io.FileInputStream(f)){
                 byte[] buffer=new byte[4096];int n;
                 while((n=in.read(buffer))!=-1){
-                    if(out.size()+n>65536)throw new java.io.IOException("FXT supera 64 KiB");
+                    if(out.size()+n>(pack?com.samodmanager.app.CleoPack.MAX_FILE:65536))throw new java.io.IOException("FXT supera 64 KiB");
                     out.write(buffer,0,n);
                 }
             }
-            String data=new String(out.toByteArray(),java.nio.charset.StandardCharsets.UTF_8);
+            byte[] raw=out.toByteArray();
+            String data=new String(pack?com.samodmanager.app.CleoPack.normalizedFxt(raw):raw,java.nio.charset.StandardCharsets.UTF_8);
             ArrayList<String> keys=new ArrayList<>(),values=new ArrayList<>();
             for(String line:data.split("\\n")){
                 int i=line.indexOf(' ');
@@ -192,13 +194,13 @@ public final class CleoMenu {
             if(keys.isEmpty())throw new java.io.IOException("Sin entradas reconocidas");
             LinearLayout rows=page("FXT · "+keys.size()+" textos");
             if(rows==null)return;
-            row(rows,"Volver al menu",()->open());
+            row(rows,"Volver al menu",()->{if(pack)showPack();else open();});
             for(int i=0;i<keys.size();i++){
                 final String key=keys.get(i),value=values.get(i);
                 row(rows,key,()->{
                     LinearLayout detail=page(key);
                     if(detail==null)return;
-                    row(detail,"Volver a FXT",()->showFxt());
+                    row(detail,"Volver a FXT",()->showFxt(f,pack));
                     TextView v=text(a,value,15,Color.WHITE);
                     v.setPadding(dp(a,8),dp(a,12),dp(a,8),dp(a,12));
                     detail.addView(v,new LinearLayout.LayoutParams(-1,-2));
@@ -207,11 +209,51 @@ public final class CleoMenu {
             android.util.Log.i("SAMM-CLEO","FXT dictionary opened: "+keys.size()+" entries");
         }catch(Exception e){closePanel();showResult("FXT no disponible: "+String.valueOf(e.getMessage()));}
     }
+    private static void showPack(){
+        LinearLayout rows=page("Paquete de mods CLEO");
+        if(rows==null)return;
+        row(rows,"Volver",()->open());
+        File[] files=new File(directory).listFiles();
+        ArrayList<File> found=new ArrayList<>();
+        if(files!=null)for(File f:files){
+            String n=f.getName();
+            if(n.startsWith("pack-")&&n.endsWith(".samm")&&com.samodmanager.app.CleoPack.nameOk(n.substring(5,n.length()-5))&&f.isFile()){
+                found.add(f);if(found.size()>=64)break;
+            }
+        }
+        Collections.sort(found,(a,b)->a.getName().compareToIgnoreCase(b.getName()));
+        for(File f:found){
+            String stored=f.getName(),name=stored.substring(5,stored.length()-5);
+            String state;
+            try(java.io.InputStream in=new java.io.FileInputStream(f)){
+                byte[] bytes=com.samodmanager.app.CleoPack.bounded(in,com.samodmanager.app.CleoPack.MAX_FILE);
+                state=com.samodmanager.app.CleoPack.status(name,bytes);
+            }catch(Exception e){state="Error de lectura";}
+            row(rows,name+" · "+state,()->packDetail(f,name));
+        }
+        if(found.isEmpty())row(rows,"Importa un ZIP desde SAMM",()->closePanel());
+    }
+    private static void packDetail(File f,String name){
+        if(name.toLowerCase(Locale.ROOT).endsWith(".fxt")){showFxt(f,true);return;}
+        LinearLayout rows=page(name);
+        if(rows==null)return;
+        row(rows,"Volver al paquete",()->showPack());
+        try(java.io.InputStream in=new java.io.FileInputStream(f)){
+            byte[] bytes=com.samodmanager.app.CleoPack.bounded(in,com.samodmanager.app.CleoPack.MAX_FILE);
+            if(com.samodmanager.app.CleoPack.executable(name,bytes))
+                row(rows,"Ejecutar CSI",()->{closePanel();if(!selectPack(f.getName()))showResult("CSI no seleccionado");});
+            else row(rows,"No ejecutable con esta version",()->{});
+            String report=com.samodmanager.app.CleoPack.report(name,bytes);
+            TextView t=text(attached,report,12,Color.WHITE);
+            rows.addView(t,new LinearLayout.LayoutParams(-1,-2));
+        }catch(Exception e){row(rows,"Error de lectura",()->closePanel());}
+    }
     private static void open(){
         if(attached==null||attached.isFinishing()||attached.isDestroyed())return;
-        LinearLayout rows=page("CLEO MENU · 1.0.7");
+        LinearLayout rows=page("CLEO MENU · 1.1.0");
         if(rows==null)return;
         event(4);
+        row(rows,"Paquete de mods",()->showPack());
         row(rows,"Clima soleado",()->runAction(8));
         row(rows,"Lluvia",()->runAction(9));
         row(rows,"Restaurar clima automatico",()->runAction(10));
