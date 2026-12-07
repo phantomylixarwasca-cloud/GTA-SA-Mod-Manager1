@@ -366,7 +366,7 @@ void draw(){
 __attribute__((constructor)) void init(){
     const char* path=getenv("ML_PLUGIN_DIR");
     if(path&&*path){plugin_dir()=path;report_path()=std::string(path)+"/samm-cleo-test.log";if(FILE* f=fopen(report_path().c_str(),"w"))fclose(f);}
-    log("SAMM CLEO ARM64 v1.0.0 prototype; bounded CSA runner and manual CSI menu probe.");
+    log("SAMM CLEO ARM64 v1.0.1 prototype; bounded CSA runner and manual CSI menu probe.");
     void* game=dlopen("libGame.so",RTLD_NOW|RTLD_NOLOAD);
     void* loader=dlopen("libmodloader.so",RTLD_NOW|RTLD_NOLOAD);
     if(!game||!loader){log("BLOCKED: game or Mod Loader not loaded.");return;}

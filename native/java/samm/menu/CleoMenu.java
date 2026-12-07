@@ -94,7 +94,7 @@ public final class CleoMenu {
             Collections.sort(found);names.addAll(found);
         }
         dialog=new AlertDialog.Builder(a)
-            .setTitle("CLEO MENU · SAMM 1.0.0")
+            .setTitle("CLEO MENU · SAMM 1.0.1")
             .setItems(names.toArray(new String[0]),(d,which)->{
                 if(which==0){event(5);android.widget.Toast.makeText(a,"Prueba CSI solicitada",android.widget.Toast.LENGTH_SHORT).show();}
                 else new AlertDialog.Builder(a).setTitle("CSI detectado")
