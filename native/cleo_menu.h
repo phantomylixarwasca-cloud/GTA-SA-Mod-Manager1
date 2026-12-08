@@ -36,7 +36,7 @@ inline std::string takeSelection(){
 inline jclass menu_class=nullptr;
 inline jmethodID result_method=nullptr;
 inline void JNICALL event(JNIEnv*,jclass,jint code){
-    if(code>=1&&code<=12)events.fetch_or(1u<<static_cast<unsigned>(code),std::memory_order_release);
+    if(code>=1&&code<=13)events.fetch_or(1u<<static_cast<unsigned>(code),std::memory_order_release);
 }
 inline bool failed(JNIEnv* e){
     if(!e->ExceptionCheck())return false;

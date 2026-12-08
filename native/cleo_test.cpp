@@ -14,6 +14,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <cerrno>
+#include <dirent.h>
 #include "cleo_file_vm.h"
 #include "cleo_menu.h"
 #include "cleo_scm.h"
@@ -54,6 +55,8 @@ samm::Vm file_vm;
 bool menu_requested=false,manual_running=false;
 samm::Vm manual_vm;
 std::vector<scm::Program> native_programs;
+struct PackAudit { bool running=false; size_t next=0,accepted=0,blocked=0,unread=0,partial=0; std::vector<std::string> names; std::map<uint16_t,unsigned> affected; std::string report; };
+PackAudit batch;
 Clock::time_point manual_start{};
 samm::MutexStore session_mutex;
 bool imported_started=false,imported_running=false;
@@ -127,6 +130,8 @@ bool native_world_change(samm::Kind kind,uint32_t arg,int32_t value);
 void native_area_probe();
 bool start_or_stop_native(const std::string& name);
 void native_program_tick();
+void batch_begin();
+void batch_tick();
 void menu_tick(){
     if(!completion_seen||plugin_dir().empty())return;
     if(!menu_requested){
@@ -138,6 +143,14 @@ void menu_tick(){
     if(events&(1u<<2))log("MENU BLOCKED: resumed Activity unavailable or OS restricted lookup.");
     if(events&(1u<<3))log("MENU BLOCKED: game decor is not a FrameLayout.");
     if(events&(1u<<4))log("PASS: CLEO MENU opened by touch.");
+    if(events&(1u<<13))batch_begin();
+    if(batch.running){
+        // Only static analysis during the batch; no dispatch from this path.
+        // Any concurrent menu selections are discarded, never queued to run later.
+        samm_menu::takeSelection();
+        batch_tick();
+        return;
+    }
     if(events&(1u<<5)){
         // Execute the original harmless CSI fixture only after an explicit tap.
         samm::Vm selected;const char* error=nullptr;
@@ -510,6 +523,116 @@ void restore_scm_camera(){
     std::array<int32_t,scm::local_count> regs{};bool condition=false;
     scm_dispatch(ins,regs,condition);
 }
+bool audit_filename(const std::string& n){
+    if(n.size()<14||n.size()>110||n.compare(0,5,"pack-")||n.find("..")!=std::string::npos)return false;
+    std::string lower=n;
+    for(char& ch:lower)if(ch>='A'&&ch<='Z')ch=char(ch-'A'+'a');
+    if(lower.substr(lower.size()-9)!=".csi.samm"&&lower.substr(lower.size()-9)!=".csa.samm")return false;
+    for(unsigned char ch:n)if(!((ch>='a'&&ch<='z')||(ch>='A'&&ch<='Z')||(ch>='0'&&ch<='9')||ch==' '||ch=='_'||ch=='+'||ch=='-'||ch=='.'))return false;
+    return true;
+}
+bool read_audit_script(const std::string& name,std::vector<uint8_t>& bytes){
+    const std::string path=plugin_dir()+"/"+name;
+    int fd=open(path.c_str(),O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK);
+    struct stat st{};
+    if(fd<0||fstat(fd,&st)!=0||!S_ISREG(st.st_mode)||st.st_size<2||st.st_size>static_cast<off_t>(scm::max_file)){
+        if(fd>=0)close(fd);
+        return false;
+    }
+    bytes.resize(static_cast<size_t>(st.st_size));
+    size_t used=0;
+    while(used<bytes.size()){
+        ssize_t n=read(fd,bytes.data()+used,bytes.size()-used);
+        if(n<0&&errno==EINTR)continue;
+        if(n<=0)break;
+        used+=size_t(n);
+    }
+    uint8_t extra=0;ssize_t tail;
+    do{tail=read(fd,&extra,1);}while(tail<0&&errno==EINTR);
+    close(fd);
+    return used==bytes.size()&&tail==0;
+}
+bool write_audit_report(const std::string& report){
+    std::string path=plugin_dir()+"/samm-pack-audit.tmp.XXXXXX";
+    std::vector<char> temp(path.begin(),path.end());temp.push_back(0);
+    int fd=mkstemp(temp.data());
+    if(fd<0)return false;
+    size_t written=0;
+    while(written<report.size()){
+        ssize_t n=write(fd,report.data()+written,report.size()-written);
+        if(n<0&&errno==EINTR)continue;
+        if(n<=0)break;
+        written+=size_t(n);
+    }
+    const bool ok=written==report.size()&&fsync(fd)==0;
+    const int closed=close(fd);
+    const std::string target=plugin_dir()+"/samm-pack-audit.txt";
+    if(ok&&closed==0&&rename(temp.data(),target.c_str())==0)return true;
+    unlink(temp.data());return false;
+}
+void batch_begin(){
+    if(batch.running){samm_menu::notify("Diagnostico en curso");return;}
+    if(manual_running||imported_running||file_running||std::any_of(native_programs.begin(),native_programs.end(),[](const auto& p){return !p.done;})){
+        samm_menu::notify("Deten los scripts activos antes del diagnostico");return;
+    }
+    batch=PackAudit{};
+    DIR* dir=opendir(plugin_dir().c_str());
+    if(!dir){samm_menu::notify("No se pudo leer la carpeta CLEO");return;}
+    bool overflow=false,read_error=false;
+    for(;;){
+        errno=0;dirent* e=readdir(dir);
+        if(!e){read_error=errno!=0;break;}
+        std::string n=e->d_name;
+        if(!audit_filename(n))continue;
+        if(batch.names.size()>=64){overflow=true;break;}
+        batch.names.push_back(n);
+    }
+    closedir(dir);
+    if(overflow||read_error){samm_menu::notify("Diagnostico cancelado: listado incompleto o fuera de limites");return;}
+    std::sort(batch.names.begin(),batch.names.end());
+    if(batch.names.empty()){samm_menu::notify("No hay scripts del paquete instalado");return;}
+    batch.report="SAMM 1.2.2 - DIAGNOSTICO MASIVO SCM (solo lectura)\n";
+    batch.report+="No se ejecutan scripts. ACEPTADO significa validacion estatica, no compatibilidad en juego.\n";
+    batch.report+="Scripts CSA/CSI encontrados: "+std::to_string(batch.names.size())+"\n\n";
+    batch.running=true;
+    log("PACK AUDIT START: static analysis only.");
+    samm_menu::notify("Diagnostico masivo iniciado");
+}
+void batch_tick(){
+    if(!batch.running)return;
+    if(batch.next<batch.names.size()){
+        const std::string name=batch.names[batch.next++];
+        batch.report+="["+std::to_string(batch.next)+"/"+std::to_string(batch.names.size())+"] "+name.substr(5,name.size()-10)+"\n";
+        std::vector<uint8_t> bytes;
+        if(!read_audit_script(name,bytes)){
+            ++batch.unread;batch.report+="ERROR DE LECTURA O TAMANO\n\n";
+        }else{
+            scm::Program p;std::string error;
+            const bool ok=scm::parse(bytes,p,error);
+            const auto audit=scm::audit_scan(bytes);
+            if(ok)++batch.accepted;else ++batch.blocked;
+            if(audit.unresolved||audit.budget_hit)++batch.partial;
+            batch.report+="Bytes: "+std::to_string(bytes.size())+" | "+(ok?"ACEPTADO ESTATICAMENTE":"BLOQUEADO: "+error)+"\n";
+            batch.report+=scm::audit_format(audit)+"\n\n";
+            for(const auto& m:audit.missing)++batch.affected[m.first];
+        }
+        return; // one script per game scheduler iteration
+    }
+    batch.report+="RESUMEN\nAceptados estaticamente: "+std::to_string(batch.accepted)+"\nBloqueados: "+std::to_string(batch.blocked)+"\nNo leidos: "+std::to_string(batch.unread)+"\nAnalisis parcial: "+std::to_string(batch.partial)+"\n";
+    batch.report+="Opcodes faltantes distintos: "+std::to_string(batch.affected.size())+"\nOpcode : cantidad de scripts afectados\n";
+    std::vector<std::pair<uint16_t,unsigned>> sorted(batch.affected.begin(),batch.affected.end());
+    std::sort(sorted.begin(),sorted.end(),[](const auto& a,const auto& b){return a.second!=b.second?a.second>b.second:a.first<b.first;});
+    for(const auto& m:sorted){char buf[48];snprintf(buf,sizeof(buf),"%04X : %u\n",unsigned(m.first),m.second);batch.report+=buf;}
+    batch.report+="FIN DEL DIAGNOSTICO MASIVO\n";
+    batch.running=false;
+    if(batch.report.size()>256*1024||!write_audit_report(batch.report)){
+        log("PACK AUDIT FAIL: report exceeds limit or could not be saved.");
+        samm_menu::notify("FAIL: no se pudo guardar informe");return;
+    }
+    log("PACK AUDIT END: report saved to samm-pack-audit.txt.");
+    char msg[128];snprintf(msg,sizeof(msg),"PASS: %zu scripts analizados; %zu aceptados; %zu bloqueados; %zu no leidos.",batch.names.size(),batch.accepted,batch.blocked,batch.unread);
+    samm_menu::notify(msg);
+}
 bool start_or_stop_native(const std::string& name){
     for(auto& p:native_programs)if(p.name==name&&!p.done){
         p.done=true;if(p.camera)restore_scm_camera();if(p.player_control)restore_scm_player_control();
@@ -595,7 +718,7 @@ void draw(){
 __attribute__((constructor)) void init(){
     const char* path=getenv("ML_PLUGIN_DIR");
     if(path&&*path){plugin_dir()=path;report_path()=std::string(path)+"/samm-cleo-test.log";if(FILE* f=fopen(report_path().c_str(),"w"))fclose(f);}
-    log("SAMM CLEO ARM64 v1.2.1; expanded native gameplay and widget opcode bridge.");
+    log("SAMM CLEO ARM64 v1.2.2; batch static pack audit and native SCM bridge.");
     void* game=dlopen("libGame.so",RTLD_NOW|RTLD_NOLOAD);
     void* loader=dlopen("libmodloader.so",RTLD_NOW|RTLD_NOLOAD);
     if(!game||!loader){log("BLOCKED: game or Mod Loader not loaded.");return;}

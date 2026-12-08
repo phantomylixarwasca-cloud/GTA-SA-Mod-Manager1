@@ -21,6 +21,10 @@ int main(){
     std::vector<uint8_t> widget={0x69,0x0a,9,'W','E','A','T','H','E','R',0,0x6a,0x0a,9,'S','U','N',0,0,0,0,0,4,0,0x6b,0x0a,5,0x01,0x00,0x4e,0};
     assert(scm::parse(widget,p,error));
     assert(scm::audit_missing(mem).find("0DD8")!=std::string::npos);
+    const auto audit=scm::audit_scan(mem);
+    assert(audit.missing.at(0x0dd8)==1&&audit.decoded==2&&!audit.budget_hit);
+    const auto truncated=scm::audit_scan(std::vector<uint8_t>{0xd8,0x0d,3});
+    assert(truncated.unresolved==1&&truncated.missing.at(0x0dd8)==1);
     assert(scm::audit_missing(widget).find("missing=none")!=std::string::npos);
     std::puts("PASS: reachable SCM control flow, native delegation, embedded data and unsupported memory rejection");
 }

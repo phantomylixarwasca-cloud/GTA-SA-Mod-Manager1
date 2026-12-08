@@ -213,6 +213,7 @@ public final class CleoMenu {
         LinearLayout rows=page("Paquete de mods CLEO");
         if(rows==null)return;
         row(rows,"Volver",()->open());
+        row(rows,"Diagnosticar todos los scripts",()->runAction(13));
         File[] files=new File(directory).listFiles();
         ArrayList<File> found=new ArrayList<>();
         if(files!=null)for(File f:files){
@@ -249,9 +250,10 @@ public final class CleoMenu {
     }
     private static void open(){
         if(attached==null||attached.isFinishing()||attached.isDestroyed())return;
-        LinearLayout rows=page("CLEO MENU · 1.2.1");
+        LinearLayout rows=page("CLEO MENU · 1.2.2");
         if(rows==null)return;
         event(4);
+        row(rows,"Diagnosticar todos los scripts",()->runAction(13));
         row(rows,"Paquete de mods",()->showPack());
         row(rows,"Clima soleado",()->runAction(8));
         row(rows,"Lluvia",()->runAction(9));

@@ -53,8 +53,15 @@ public final class GameAccessService extends IGameAccess.Stub {
             safeDirectory(dir);
             Path log=dir.resolve("samm-cleo-test.log");
             String installed=Files.isRegularFile(dir.resolve("libsamcleo_test.so"),LinkOption.NOFOLLOW_LINKS)?"plugin presente":"plugin retirado";
-            if(!Files.isRegularFile(log,LinkOption.NOFOLLOW_LINKS)||Files.size(log)>65536)return "Prueba CLEO: "+installed+" · sin informe de ejecución.";
-            return "Prueba CLEO: "+installed+"\n"+new String(Files.readAllBytes(log),java.nio.charset.StandardCharsets.UTF_8);
+            String result="Prueba CLEO: "+installed;
+            Path audit=dir.resolve("samm-pack-audit.txt");
+            if(Files.isRegularFile(audit,LinkOption.NOFOLLOW_LINKS)&&Files.size(audit)<=262144){
+                result+="\n\n"+new String(Files.readAllBytes(audit),java.nio.charset.StandardCharsets.UTF_8);
+            }
+            if(Files.isRegularFile(log,LinkOption.NOFOLLOW_LINKS)&&Files.size(log)<=65536){
+                result+="\n\nRegistro de ejecucion:\n"+new String(Files.readAllBytes(log),java.nio.charset.StandardCharsets.UTF_8);
+            }else result+="\nSin registro de ejecucion disponible.";
+            return result;
         }catch(Exception e){return "Informe CLEO no disponible: "+e.getMessage();}
     }
     private static String recoveryReport(Path game){

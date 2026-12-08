@@ -259,11 +259,16 @@ inline bool skip_audit_operand(const std::vector<uint8_t>& b,size_t& p){
 inline bool supported_opcode(uint16_t op){
     return spec(op)||op==0||op==1||op==2||op==0x4d||op==0x4e||op==0x50||op==0x51||op==0xd6||op==0x3a4||op==0xdd5||op==0xddc||op==0xddd;
 }
-inline std::string audit_missing(const std::vector<uint8_t>& b){
-    std::vector<size_t> pending{0};
-    std::vector<uint8_t> seen(b.size()),owned(b.size());
+struct Audit {
     std::map<uint16_t,unsigned> missing;
     unsigned unresolved=0,decoded=0;
+    bool budget_hit=false;
+};
+inline Audit audit_scan(const std::vector<uint8_t>& b){
+    std::vector<size_t> pending{0};
+    std::vector<uint8_t> seen(b.size()),owned(b.size());
+    Audit result;
+    auto& missing=result.missing;auto& unresolved=result.unresolved;auto& decoded=result.decoded;
     while(!pending.empty()&&decoded<max_instructions){
         size_t at=pending.back();pending.pop_back();
         if(at>=b.size()||b.size()-at<2){++unresolved;continue;}
@@ -289,12 +294,18 @@ inline std::string audit_missing(const std::vector<uint8_t>& b){
         }
         if(op!=2&&op!=0x4e&&op!=0x51)pending.push_back(p);
     }
-    char buf[96];snprintf(buf,sizeof(buf),"decoded=%u unresolved=%u missing=",decoded,unresolved);
+    result.budget_hit=!pending.empty();
+    return result;
+}
+inline std::string audit_format(const Audit& a){
+    const auto& missing=a.missing;
+    char buf[128];snprintf(buf,sizeof(buf),"decoded=%u unresolved=%u budget_hit=%u missing=",a.decoded,a.unresolved,unsigned(a.budget_hit));
     std::string report(buf);
     for(const auto& item:missing){snprintf(buf,sizeof(buf),"%04X(%u) ",unsigned(item.first),item.second);report+=buf;}
     if(missing.empty())report+="none by opcode; operand/runtime checks still apply";
     return report;
 }
+inline std::string audit_missing(const std::vector<uint8_t>& b){return audit_format(audit_scan(b));}
 
 using Dispatch=bool(*)(const Instruction&,std::array<int32_t,local_count>&,bool&);
 inline int32_t value(const Program& p,const Operand& a){return a.type==3?p.regs[size_t(a.value)]:a.value;}
