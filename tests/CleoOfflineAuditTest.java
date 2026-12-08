@@ -1,0 +1,18 @@
+package com.samodmanager.app;
+import java.util.*;
+public final class CleoOfflineAuditTest {
+    public static void main(String[] a){
+        byte[] ok={0x7e,7,3,0,0,0x4e,0};
+        if(!CleoOfflineAudit.scan(ok).clean())throw new AssertionError("area");
+        byte[] bad={0x7e,7,2,0,0,0x4e,0};
+        if(CleoOfflineAudit.scan(bad).invalid.size()!=1)throw new AssertionError("bad output");
+        byte[] mem={(byte)0xd8,0x0d,3,0,0,4,0,4,4,4,0,0x4e,0};
+        if(!CleoOfflineAudit.scan(mem).missing.containsKey(0x0dd8))throw new AssertionError("missing");
+        byte[] jump={2,0,1,(byte)0xf5,-1,-1,-1,127,127,127,127,0x4e,0};
+        if(!CleoOfflineAudit.scan(jump).clean())throw new AssertionError("jump over data");
+        Map<String,byte[]> pack=new HashMap<>();pack.put("A.csi",mem);pack.put("B.csa",mem);pack.put("C.fxt",new byte[]{65});
+        String report=CleoOfflineAudit.report(pack);
+        if(!report.contains("0DD8: 2")||!report.contains("2 scripts, 1 FXT"))throw new AssertionError(report);
+        System.out.println("PASS: offline SCM audit, operand checks, control flow and aggregate counts");
+    }
+}

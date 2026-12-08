@@ -46,6 +46,31 @@ public final class GameAccessService extends IGameAccess.Stub {
                 "\n"+cleoReport(game)+"\nConfirma que el menú Mod Loader aparece dentro de GTA SA 2.11.";
         }catch(Exception e){return "Mod Loader no confirmado: "+e.getMessage();}
     }
+    @Override public String auditCleoPack(int userId){
+        check(userId);
+        try{
+            Path dir=root(userId).resolve("files/modloader/samm-cleo-test");
+            safeDirectory(dir);
+            Map<String,byte[]> pack=new TreeMap<>();
+            long total=0;
+            try(DirectoryStream<Path> files=Files.newDirectoryStream(dir,"pack-*.samm")){
+                for(Path p:files){
+                    String stored=p.getFileName().toString();
+                    String name=stored.substring(5,stored.length()-5);
+                    if(!CleoPack.nameOk(name))continue;
+                    if(!Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS))throw new IOException("Archivo no regular: "+name);
+                    if(pack.size()>=CleoPack.MAX_FILES)throw new IOException("Demasiados archivos");
+                    if(Files.size(p)>CleoPack.MAX_FILE)throw new IOException("Archivo demasiado grande: "+name);
+                    byte[] bytes;
+                    try(InputStream in=Files.newInputStream(p,LinkOption.NOFOLLOW_LINKS)){bytes=CleoPack.bounded(in,CleoPack.MAX_FILE);}
+                    if((total+=bytes.length)>CleoPack.MAX_TOTAL)throw new IOException("Limite total excedido");
+                    pack.put(name,bytes);
+                }
+            }
+            if(pack.isEmpty())return "No se encontraron archivos del paquete CLEO instalado.";
+            return CleoOfflineAudit.report(pack);
+        }catch(Exception e){return "Diagnostico no completado: "+e.getMessage();}
+    }
     private static String cleoReport(Path game){
         try{
             Path dir=game.resolve("files/modloader/samm-cleo-test");

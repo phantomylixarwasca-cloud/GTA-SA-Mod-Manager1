@@ -7,5 +7,6 @@ interface IGameAccess {
     String loaderStatus(int userId) = 3;
     String installGraphics(int userId, in ParcelFileDescriptor stream, IOperationProgress progress) = 4;
     String rollbackGraphics(int userId, String token, IOperationProgress progress) = 5;
+    String auditCleoPack(int userId) = 6;
     void destroy() = 16777114;
 }

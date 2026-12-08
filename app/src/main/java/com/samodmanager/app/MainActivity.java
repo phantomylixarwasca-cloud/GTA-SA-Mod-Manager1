@@ -165,6 +165,7 @@ public class MainActivity extends Activity {
         add(loaderPanel,button("Retirar CSA importado",()->removeImportedCleo("CSA")));
         add(loaderPanel,button("Retirar CSI importado",()->removeImportedCleo("CSI")));
         add(loaderPanel,button("Retirar FXT importado",()->removeImportedCleo("FXT")));
+        add(loaderPanel,button("Diagnosticar todos los scripts (GTA cerrado)",()->auditInstalledCleo()));
         add(loaderPanel,button("Leer informe de prueba CLEO",()->readCleoTest()));
         add(loaderPanel,button("Retirar prueba nativa CLEO",()->removeCleoTest()));
         add(root,loaderPanel);
@@ -1272,6 +1273,16 @@ public class MainActivity extends Activity {
                     showSaveOperationResult("Retirar "+type,result);
                 });
             }).show();
+    }
+    private void auditInstalledCleo(){
+        ProgressWindow window=beginProgress("Analizando scripts sin iniciar GTA");
+        if(window==null)return;
+        getAccessController().execute((api,user)->api.auditCleoPack(user),message->{
+            endProgress(window);
+            new AlertDialog.Builder(this).setTitle("Diagnostico masivo CLEO").setMessage(message)
+                .setNeutralButton("Copiar informe",(d,w)->copyToClipboard("Diagnostico masivo CLEO",message))
+                .setPositiveButton("Cerrar",null).show();
+        });
     }
     private void readCleoTest(){
         ProgressWindow window=beginProgress("Leyendo informe CLEO");
