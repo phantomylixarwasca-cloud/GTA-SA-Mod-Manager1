@@ -25,6 +25,8 @@ import java.util.Map;
 public final class CleoMenu {
     private static native void event(int code);
     private static native boolean selectPack(String filename);
+    private static native void inputEvent(int id,int zone,int action);
+    private static android.view.Window.Callback observedCallback;
     private static final Handler MAIN=new Handler(Looper.getMainLooper());
     private static Activity attached;
     private static Button button;
@@ -233,6 +235,36 @@ public final class CleoMenu {
         }
         if(found.isEmpty())row(rows,"Importa un ZIP desde SAMM",()->closePanel());
     }
+    private static boolean enableTouchObservation(){
+        try{
+            android.view.Window w=attached.getWindow();
+            if(observedCallback!=null&&w.getCallback()==observedCallback)return true;
+            final android.view.Window.Callback original=w.getCallback();
+            if(original==null)return false;
+            observedCallback=(android.view.Window.Callback)java.lang.reflect.Proxy.newProxyInstance(
+                CleoMenu.class.getClassLoader(),new Class<?>[]{android.view.Window.Callback.class},(proxy,method,args)->{
+                    try{
+                        if(method.getName().equals("dispatchTouchEvent")&&args!=null&&args.length==1&&args[0] instanceof android.view.MotionEvent){
+                            android.view.MotionEvent m=(android.view.MotionEvent)args[0];int action=m.getActionMasked(),i=m.getActionIndex();
+                            if(action==android.view.MotionEvent.ACTION_CANCEL||panel!=null)inputEvent(0,0,3);
+                            else if(action==android.view.MotionEvent.ACTION_DOWN||action==android.view.MotionEvent.ACTION_POINTER_DOWN){
+                                int width=root.getWidth(),height=root.getHeight();
+                                if(width>0&&height>0){
+                                    int x=Math.max(0,Math.min(2,(int)(m.getX(i)*3/width)));
+                                    int y=Math.max(0,Math.min(2,(int)(m.getY(i)*3/height)));
+                                    inputEvent(m.getPointerId(i),1+x*3+y,1);
+                                }
+                            }else if(action==android.view.MotionEvent.ACTION_UP||action==android.view.MotionEvent.ACTION_POINTER_UP)inputEvent(m.getPointerId(i),0,2);
+                        }else if(method.getName().equals("dispatchKeyEvent")&&args!=null&&args.length==1&&args[0] instanceof android.view.KeyEvent){
+                            android.view.KeyEvent k=(android.view.KeyEvent)args[0];
+                            if(k.getKeyCode()==android.view.KeyEvent.KEYCODE_MENU)inputEvent(-1,0,k.getAction()==android.view.KeyEvent.ACTION_DOWN?1:2);
+                        }else if(method.getName().equals("onWindowFocusChanged")&&args!=null&&Boolean.FALSE.equals(args[0]))inputEvent(0,0,3);
+                    }catch(Throwable ignored){}
+                    try{return method.invoke(original,args);}catch(java.lang.reflect.InvocationTargetException ex){throw ex.getCause();}
+                });
+            w.setCallback(observedCallback);inputEvent(0,1,4);return true;
+        }catch(Throwable e){inputEvent(0,0,4);return false;}
+    }
     private static void packDetail(File f,String name){
         if(name.toLowerCase(Locale.ROOT).endsWith(".fxt")){showFxt(f,true);return;}
         LinearLayout rows=page(name);
@@ -240,7 +272,7 @@ public final class CleoMenu {
         row(rows,"Volver al paquete",()->showPack());
         try(java.io.InputStream in=new java.io.FileInputStream(f)){
             byte[] bytes=com.samodmanager.app.CleoPack.bounded(in,com.samodmanager.app.CleoPack.MAX_FILE);
-            row(rows,"Iniciar / detener con motor SCM nativo",()->{closePanel();if(!selectPack(f.getName()))showResult("SCM no seleccionado");});
+            row(rows,"Iniciar / detener con motor SCM nativo",()->{closePanel();if(!enableTouchObservation()){showResult("Entrada tactil no disponible");return;}if(!selectPack(f.getName()))showResult("SCM no seleccionado");});
             row(rows,"El motor valida todas las instrucciones alcanzables antes de iniciar.",()->{});
             String report="Diagnostico del interprete anterior (no determina compatibilidad SCM nativa):\n"+com.samodmanager.app.CleoPack.report(name,bytes);
             TextView t=text(attached,report,12,Color.WHITE);
@@ -249,7 +281,7 @@ public final class CleoMenu {
     }
     private static void open(){
         if(attached==null||attached.isFinishing()||attached.isDestroyed())return;
-        LinearLayout rows=page("CLEO MENU · 1.2.1");
+        LinearLayout rows=page("CLEO MENU · 1.2.4");
         if(rows==null)return;
         event(4);
         row(rows,"Paquete de mods",()->showPack());

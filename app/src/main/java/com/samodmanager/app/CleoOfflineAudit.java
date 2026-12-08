@@ -151,7 +151,21 @@ public final class CleoOfflineAudit {
         {0x083c,4,0,0,1,0,0,0},
         {0x083d,4,0,14,1,0,0,0},
         {0x00e1,2,1,0,0,0,0,0},
-        {0x009a,6,0,32,0,0,0,0}
+        {0x009a,6,0,32,0,0,0,0},
+        {0x04a3,2,1,1,0,0,0,0},
+        {0x001a,2,1,2,0,0,0,0},
+        {0x008e,2,0,3,0,0,0,0},
+        {0x00fe,8,1,0,1,0,0,0},
+        {0x016a,2,0,0,0,0,0,0},
+        {0x04bb,1,0,0,0,0,0,0},
+        {0x04ed,1,0,0,0,1,0,0},
+        {0x04ee,1,1,0,0,1,0,0},
+        {0x04ef,1,0,0,0,1,0,0},
+        {0x0118,1,1,0,1,0,0,0},
+        {0x0784,4,0,0,1,0,1,0},
+        {0x08b7,2,1,1,0,0,0,0},
+        {0x08bd,2,0,1,0,0,0,0},
+        {0x08c3,2,0,1,0,0,0,0}
     };
     private static final Map<Integer,int[]> SPEC=new HashMap<>();
     static{for(int[] s:SPECS)SPEC.put(s[0],s);}
@@ -163,13 +177,14 @@ public final class CleoOfflineAudit {
             case 0:case 0x4e:case 0x51:return 0;
             case 1:case 2:case 0x4d:case 0x50:case 0xd6:case 0x3a4:case 0xdd5:return 1;
             case 0xddc:case 0xddd:return 2;
+            case 0xde0:return 3;case 0xde2:return 1;
             default:return -1;
         }
     }
     private static int arity(int op){
         if(op<ARITY.length())return Character.digit(ARITY.charAt(op),36);
         switch(op){
-            case 0xdd0:case 0xdd3:case 0xdd4:case 0xddc:case 0xddd:case 0xde3:case 0xdf2:return 2;
+            case 0xdd0:case 0xdd1:case 0xdd3:case 0xdd4:case 0xddc:case 0xddd:case 0xde3:case 0xdf2:return 2;
             case 0xdd2:case 0xdd5:case 0xdd6:case 0xdd7:case 0xde2:return 1;
             case 0xdd8:return 4;
             case 0xdd9:case 0xde1:return 5;
@@ -261,6 +276,10 @@ public final class CleoOfflineAudit {
                     else if(op==1&&(!args[0].integer()||(args[0].literal()&&(args[0].value<0||args[0].value>60000))))why="WAIT incompatible";
                     else if(op==0xd6&&(!args[0].literal()||args[0].value<0||(args[0].value>7&&(args[0].value<21||args[0].value>27))))why="IF incompatible";
                     else if(op==0x3a4&&!args[0].string())why="nombre de script incompatible";
+                    else if((op==0xde0||op==0xde2)&&!args[0].local())why="salida tactil no local";
+                    else if(op==0xde0&&(!args[1].integer()||!args[2].integer()))why="argumentos tactiles incompatibles";
+                    else if((op==0x4a3&&!args[1].literal())||(op==0x1a&&!args[0].literal()))why="comparacion requiere literal";
+                    else if((op==0x8b7||op==0x8bd||op==0x8c3)&&(!args[1].literal()||args[1].value<0||args[1].value>31))why="bit fuera de rango";
                     else if(op==0xdd5&&!args[0].local())why="salida de plataforma no local";
                     else if(op==0xddc&&(!args[0].integer()||!args[1].integer()))why="mutex incompatible";
                     else if(op==0xddd&&(!args[0].local()||!args[1].integer()))why="mutex de salida incompatible";
@@ -277,7 +296,7 @@ public final class CleoOfflineAudit {
         r.budget=!pending.isEmpty();return r;
     }
     static String report(Map<String,byte[]> pack){
-        StringBuilder out=new StringBuilder("SAMM 1.2.3 - AUDITORIA MASIVA SIN GTA\nPerfil de referencia: SCM 1.2.1. Solo lectura; no autoriza ejecucion.\n");
+        StringBuilder out=new StringBuilder("SAMM 1.2.4 - AUDITORIA MASIVA SIN GTA\nPerfil de referencia: SCM 1.2.4. Solo lectura; no autoriza ejecucion.\n");
         Map<Integer,Integer> affected=new TreeMap<>();
         int scripts=0,fxt=0,clean=0,partial=0;
         for(Map.Entry<String,byte[]> e:new TreeMap<>(pack).entrySet()){

@@ -539,7 +539,7 @@ bool start_or_stop_native(const std::string& name){
 void native_program_tick(){
     const uint64_t now=static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count());
     for(auto& p:native_programs)if(!p.done){
-        scm::tick(p,now,&scm_dispatch,session_mutex);
+        scm::tick(p,now,&scm_dispatch,session_mutex,&samm_menu::input);
         if(p.done){
             if(p.camera)restore_scm_camera();
             if(p.player_control)restore_scm_player_control();
@@ -595,7 +595,7 @@ void draw(){
 __attribute__((constructor)) void init(){
     const char* path=getenv("ML_PLUGIN_DIR");
     if(path&&*path){plugin_dir()=path;report_path()=std::string(path)+"/samm-cleo-test.log";if(FILE* f=fopen(report_path().c_str(),"w"))fclose(f);}
-    log("SAMM CLEO ARM64 v1.2.1; expanded native gameplay and widget opcode bridge.");
+    log("SAMM CLEO ARM64 v1.2.4; local compatibility, input bridge and expanded SCM profile.");
     void* game=dlopen("libGame.so",RTLD_NOW|RTLD_NOLOAD);
     void* loader=dlopen("libmodloader.so",RTLD_NOW|RTLD_NOLOAD);
     if(!game||!loader){log("BLOCKED: game or Mod Loader not loaded.");return;}

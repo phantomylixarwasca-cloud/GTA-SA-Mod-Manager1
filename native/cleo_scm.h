@@ -114,7 +114,12 @@ inline const Spec* spec(uint16_t op){
       {0x083c,4,false,0,1,0,0,0},
       {0x083d,4,false,14,1,0,0,0},
       {0x00e1,2,true,0,0,0,0,0},
-      {0x009a,6,false,32,0,0,0,0}
+      {0x009a,6,false,32,0,0,0,0},
+      {0x04a3,2,true,1,0},{0x001a,2,true,2,0},{0x008e,2,false,3,0},
+      {0x00fe,8,true,0,1},{0x016a,2,false,0,0},{0x04bb,1,false,0,0},
+      {0x04ed,1,false,0,0,1},{0x04ee,1,true,0,0,1},{0x04ef,1,false,0,0,1},
+      {0x0118,1,true,0,1},{0x0784,4,false,0,1,0,1},
+      {0x08b7,2,true,1,0},{0x08bd,2,false,1,0},{0x08c3,2,false,1,0}
     };
     for(const auto& v:table)if(v.opcode==op)return &v;
     return nullptr;
@@ -170,6 +175,8 @@ inline bool parse(const std::vector<uint8_t>& b,Program& output,std::string& err
         else if(op==0x0000||op==0x004e||op==0x0051)n=0;
         else if(op==0x0001||op==0x0002||op==0x004d||op==0x0050||op==0x00d6||op==0x03a4||op==0x0dd5)n=1;
         else if(op==0x0ddc||op==0x0ddd)n=2;
+        else if(op==0x0de0)n=3;
+        else if(op==0x0de2)n=1;
         else{char msg[48];snprintf(msg,sizeof(msg),"unsupported opcode %04X",unsigned(ins.raw));return fail(at,msg);}
         if((ins.raw&0x8000)&&!ins.condition)return fail(at,"negated non-condition");
         for(unsigned k=0;k<n;k++){
@@ -187,6 +194,10 @@ inline bool parse(const std::vector<uint8_t>& b,Program& output,std::string& err
         if(op==0x0001&&(!integer(ins.args[0])||(literal(ins.args[0])&&(ins.args[0].value<0||ins.args[0].value>60000))))return fail(at,"invalid WAIT");
         if(op==0x00d6&&(!literal(ins.args[0])||ins.args[0].value<0||(ins.args[0].value>7&&(ins.args[0].value<21||ins.args[0].value>27))))return fail(at,"invalid IF");
         if(op==0x03a4&&(ins.args[0].type!=9&&ins.args[0].type!=14))return fail(at,"invalid script name");
+        if((op==0x0de0||op==0x0de2)&&!local(ins.args[0]))return fail(at,"touch output must be local");
+        if(op==0x0de0&&(!integer(ins.args[1])||!integer(ins.args[2])))return fail(at,"invalid touch arguments");
+        if((op==0x04a3&&!literal(ins.args[1]))||(op==0x001a&&!literal(ins.args[0])))return fail(at,"local comparison requires literal");
+        if((op==0x08b7||op==0x08bd||op==0x08c3)&&(!literal(ins.args[1])||ins.args[1].value<0||ins.args[1].value>31))return fail(at,"invalid bit index");
         if(op==0x0dd5&&!local(ins.args[0]))return fail(at,"platform output must be local");
         if(op==0x0ddc&&(!integer(ins.args[0])||!integer(ins.args[1])))return fail(at,"invalid shared variable");
         if(op==0x0ddd&&(!local(ins.args[0])||!integer(ins.args[1])))return fail(at,"invalid shared variable output");
@@ -257,7 +268,7 @@ inline bool skip_audit_operand(const std::vector<uint8_t>& b,size_t& p){
     p+=n;return true;
 }
 inline bool supported_opcode(uint16_t op){
-    return spec(op)||op==0||op==1||op==2||op==0x4d||op==0x4e||op==0x50||op==0x51||op==0xd6||op==0x3a4||op==0xdd5||op==0xddc||op==0xddd;
+    return spec(op)||op==0||op==1||op==2||op==0x4d||op==0x4e||op==0x50||op==0x51||op==0xd6||op==0x3a4||op==0xdd5||op==0xddc||op==0xddd||op==0xde0||op==0xde2;
 }
 inline std::string audit_missing(const std::vector<uint8_t>& b){
     std::vector<size_t> pending{0};
@@ -298,7 +309,8 @@ inline std::string audit_missing(const std::vector<uint8_t>& b){
 
 using Dispatch=bool(*)(const Instruction&,std::array<int32_t,local_count>&,bool&);
 inline int32_t value(const Program& p,const Operand& a){return a.type==3?p.regs[size_t(a.value)]:a.value;}
-inline void tick(Program& p,uint64_t now,Dispatch dispatch,std::map<int32_t,int32_t>& shared){
+using Input=bool(*)(unsigned point,unsigned min_ms,bool& state);
+inline void tick(Program& p,uint64_t now,Dispatch dispatch,std::map<int32_t,int32_t>& shared,Input input=nullptr){
     if(p.done||now<p.wake)return;
     if(p.last){uint32_t dt=static_cast<uint32_t>(std::min<uint64_t>(now-p.last,1000));for(size_t i=32;i<34;i++){uint32_t v=0;std::memcpy(&v,&p.regs[i],4);v+=dt;std::memcpy(&p.regs[i],&v,4);}}
     p.last=now;
@@ -309,12 +321,22 @@ inline void tick(Program& p,uint64_t now,Dispatch dispatch,std::map<int32_t,int3
         if(p.remaining&&!ins.condition){stop("incomplete IF");return;}
         // Preserve legacy scripts' local arithmetic without delegating a
         // global-variable opcode whose operand is encoded as a local.
-        if(ins.op==0x0011||ins.op==0x0013||ins.op==0x0092){
+        if(ins.op==0x04a3||ins.op==0x001a||ins.op==0x08b7){
+            if(!p.remaining){stop("condition without IF");return;}
+            bool cond=ins.op==0x04a3?value(p,ins.args[0])==value(p,ins.args[1]):ins.op==0x001a?value(p,ins.args[0])>value(p,ins.args[1]):(uint32_t(value(p,ins.args[0]))&(uint32_t(1)<<unsigned(ins.args[1].value)))!=0;
+            if(ins.raw&0x8000)cond=!cond;
+            p.condition=p.or_mode?(p.condition||cond):(p.condition&&cond);--p.remaining;continue;
+        }
+        if(ins.op==0x08bd||ins.op==0x08c3){
+            uint32_t bits=uint32_t(value(p,ins.args[0])),mask=uint32_t(1)<<unsigned(ins.args[1].value);
+            bits=ins.op==0x08bd?bits|mask:bits&~mask;std::memcpy(&p.regs[size_t(ins.args[0].value)],&bits,4);continue;
+        }
+        if(ins.op==0x0011||ins.op==0x0013||ins.op==0x0092||ins.op==0x008e){
             if(!local(ins.args[0])||!(local(ins.args[1])||ins.args[1].type==6)){stop("invalid local float arithmetic");return;}
             size_t dst=size_t(ins.args[0].value);
             int32_t rhs=value(p,ins.args[1]);float a=0,b=0;
             std::memcpy(&a,&p.regs[dst],4);std::memcpy(&b,&rhs,4);
-            if(ins.op==0x0092){
+            if(ins.op==0x0092||ins.op==0x008e){
                 if(!std::isfinite(b)||double(b)<-2147483648.0||double(b)>=2147483648.0){stop("float conversion outside int32");return;}
                 p.regs[dst]=static_cast<int32_t>(b);
             }else{
@@ -338,6 +360,11 @@ inline void tick(Program& p,uint64_t now,Dispatch dispatch,std::map<int32_t,int3
             case 0x4d:if(!p.condition)p.pc=ins.target;break;
             case 0x50:if(p.stack.size()>=16){stop("call stack exhausted");return;}p.stack.push_back(p.pc);p.pc=ins.target;break;
             case 0x51:if(p.stack.empty()){stop("RETURN without call");return;}p.pc=p.stack.back();p.stack.pop_back();break;
+            case 0x0de0:case 0x0de2:{
+                int32_t point=ins.op==0x0de0?value(p,ins.args[1]):0,ms=ins.op==0x0de0?value(p,ins.args[2]):0;bool state=false;
+                if((ins.op==0x0de0&&(point<1||point>9))||ms<0||ms>60000||!input||!input(unsigned(point),unsigned(ms),state)){stop("touch input unavailable or invalid");return;}
+                p.regs[size_t(ins.args[0].value)]=state?1:0;break;
+            }
             case 0x0dd5:p.regs[size_t(ins.args[0].value)]=1;break;
             case 0x0ddc:{int32_t k=value(p,ins.args[0]);if(shared.size()>=256&&!shared.count(k)){stop("shared store full");return;}shared[k]=value(p,ins.args[1]);break;}
             case 0x0ddd:{auto x=shared.find(value(p,ins.args[1]));p.regs[size_t(ins.args[0].value)]=x==shared.end()?0:x->second;break;}
